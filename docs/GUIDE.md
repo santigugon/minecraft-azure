@@ -1,7 +1,7 @@
 # Everyday guide
 
 ## Playing
-1. Type **`/play`** in the Shidos/Bees Discord. The bot pings you when the server is ready, usually after 2–4 minutes.
+1. Type **`/play`** in the POMOS Discord. The bot pings you when the server is ready, usually after 2–4 minutes.
 2. In Minecraft Java, open **Multiplayer → Add Server** and enter **`mc-i81xpu.westus2.cloudapp.azure.com`**.
 3. Once nobody has been online for 15 minutes, the server saves, backs up and turns itself off.
 
