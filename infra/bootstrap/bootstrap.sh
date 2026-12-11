@@ -12,6 +12,8 @@ RG_MAIN="rg-minecraft"
 RG_STATE="rg-mc-tfstate"
 REPO="${GITHUB_REPO:?set GITHUB_REPO=owner/name}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# GitHub OIDC subjects for new repos use immutable IDs: repo:<owner>@<owner_id>/<repo>@<repo_id>
+OIDC_SUBJECT_PREFIX="repo:$(gh api "repos/$REPO" --jq '.owner.login + "@" + (.owner.id|tostring) + "/" + .name + "@" + (.id|tostring)')"
 INFRA="$(dirname "$HERE")"
 
 az account show --subscription "$SUB" >/dev/null
@@ -64,7 +66,7 @@ mkapp() { # name env -> prints "appId objectId(sp)"
   if ! az ad app federated-credential list --id "$app" --query "[?name=='gh-$env']" -o tsv | grep -q .; then
     az ad app federated-credential create --id "$app" --parameters "{
       \"name\": \"gh-$env\", \"issuer\": \"https://token.actions.githubusercontent.com\",
-      \"subject\": \"repo:$REPO:environment:$env\", \"audiences\": [\"api://AzureADTokenExchange\"]}" -o none
+      \"subject\": \"$OIDC_SUBJECT_PREFIX:environment:$env\", \"audiences\": [\"api://AzureADTokenExchange\"]}" -o none
   fi
   echo "$app $sp"
 }
