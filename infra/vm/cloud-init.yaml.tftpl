@@ -1,0 +1,86 @@
+#cloud-config
+# Game VM bootstrap. Runs ONCE on first boot. Everything that changes over
+# time (agent logic, Minecraft config, mods) ships in signed-by-hash releases
+# fetched by /opt/mc/loader.py on every boot — not from here.
+package_update: true
+package_upgrade: false
+packages:
+  - docker.io
+  - docker-compose-v2
+  - zstd
+  - python3
+write_files:
+  - path: /etc/mc/agent.env
+    permissions: "0644"
+    content: |
+      STORAGE_ACCOUNT=${storage_account}
+      VM_IDENTITY_CLIENT_ID=${vm_identity_client_id}
+      RELEASES_CONTAINER=releases
+      BACKUPS_CONTAINER=backups
+      VMCONTROL_CONTAINER=vmcontrol
+      VMREPORT_CONTAINER=vmreport
+  - path: /opt/mc/loader.py
+    permissions: "0755"
+    encoding: b64
+    content: ${loader_b64}
+  - path: /opt/mc/prepare-disk.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Mount the persistent world disk at /srv/mc. NEVER formats a disk that
+      # already has any filesystem/partition signature.
+      set -euo pipefail
+      if mountpoint -q /srv/mc; then exit 0; fi
+      dev=""
+      for i in $(seq 1 60); do
+        if [ -e /dev/disk/azure/data/by-lun/0 ]; then dev=$(readlink -f /dev/disk/azure/data/by-lun/0); break; fi
+        # Fallback for NVMe without azure-vm-utils: the only unpartitioned, unmounted ~${data_disk_gb}G disk
+        cand=$(lsblk -dbno NAME,SIZE,TYPE | awk -v s=$(( ${data_disk_gb} * 1024 * 1024 * 1024 )) '$3=="disk" && $2==s {print "/dev/"$1}' | head -n1)
+        if [ -n "$cand" ] && ! lsblk -no MOUNTPOINT "$cand" | grep -q .; then dev=$cand; break; fi
+        sleep 2
+      done
+      [ -n "$dev" ] || { echo "data disk not found"; exit 1; }
+      root_src=$(findmnt -no SOURCE /)
+      case "$root_src" in "$dev"*) echo "refusing: $dev is the OS disk"; exit 1;; esac
+      if [ -z "$(blkid -o value -s TYPE "$dev" || true)" ] && [ -z "$(wipefs -n "$dev" 2>/dev/null | tail -n +2)" ]; then
+        echo "formatting brand-new data disk $dev"
+        mkfs.ext4 -q -L mcdata -m 1 "$dev"
+      fi
+      uuid=$(blkid -o value -s UUID "$dev")
+      mkdir -p /srv/mc
+      grep -q "$uuid" /etc/fstab || echo "UUID=$uuid /srv/mc ext4 defaults,nofail,noatime,x-systemd.device-timeout=120 0 2" >> /etc/fstab
+      systemctl daemon-reload
+      mount /srv/mc
+  - path: /etc/systemd/system/mc-agent.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Minecraft agent (release loader + monitor + safe shutdown)
+      Wants=network-online.target
+      After=network-online.target docker.service
+      Requires=docker.service
+      StartLimitIntervalSec=1800
+      StartLimitBurst=4
+
+      [Service]
+      Type=simple
+      ExecStartPre=/opt/mc/prepare-disk.sh
+      ExecStart=/usr/bin/python3 /opt/mc/loader.py
+      Restart=on-failure
+      RestartSec=30
+      TimeoutStartSec=600
+      TimeoutStopSec=300
+      KillMode=mixed
+      Environment=PYTHONUNBUFFERED=1
+
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {"log-driver": "json-file", "log-opts": {"max-size": "20m", "max-file": "3"}, "live-restore": false}
+runcmd:
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, docker]
+  - [systemctl, enable, mc-agent]
+  - [systemctl, start, --no-block, mc-agent]

@@ -1,0 +1,21 @@
+{
+  "name": "minecraft-control",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Discord interactions + VM control plane (Azure Functions, Flex Consumption)",
+  "main": "dist/src/functions/*.js",
+  "type": "commonjs",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "register-commands": "node dist/scripts/register-commands.js"
+  },
+  "dependencies": {
+    "@azure/functions": "4.17.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "7.0.2"
+  }
+}

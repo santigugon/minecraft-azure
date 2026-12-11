@@ -1,0 +1,73 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Minecraft server settings — the single source of truth.
+#
+#  Edit this file on GitHub (pencil icon ✏️). After the change is merged into
+#  `main`, a new release is built automatically and is applied the NEXT time the
+#  server starts with /play. Editing never wakes the server or kicks players.
+#
+#  Unknown keys or invalid values are rejected by the automatic checks.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# The owner accepted the Minecraft EULA (https://aka.ms/MinecraftEULA) on 2026-12-10.
+# The server refuses to start if this is false.
+eula_accepted: true
+
+minecraft:
+  # Exact Minecraft Java version. Changing this upgrades the world (one-way!).
+  # The upgrade PR is flagged "world-affecting" and a backup is taken first.
+  version: "26.3"
+
+loader:
+  # Mod loader. Supported: fabric
+  type: fabric
+  # Exact Fabric loader + installer versions (https://fabricmc.net/develop/)
+  version: "0.20.1"
+  installer_version: "1.1.2"
+
+runtime:
+  # Pinned container image (tag + digest). Java 25 is required by Minecraft 26.x.
+  image: "itzg/minecraft-server:2026.12.0-java25@sha256:a24eddcd8030a3d1debf24ab0a569203838481abf77bcf8225c9ee4254b066b1"
+  java_major: 25
+  # Java heap. The VM has 32 GiB; leave plenty for the OS, native memory, backups.
+  memory_initial: "4G"
+  memory_max: "10G"
+
+server:
+  motd: "Shidos/Bees Minecraft"
+  difficulty: normal        # peaceful | easy | normal | hard
+  gamemode: survival        # survival | creative | adventure | spectator
+  hardcore: false
+  pvp: true
+  max_players: 12
+  view_distance: 10         # chunks sent to players (2-32)
+  simulation_distance: 8    # chunks that tick (2-32)
+  spawn_protection: 0
+  level_name: world
+  seed: ""                  # empty = random (only used when the world is first created)
+  # Kick players who are AFK for this many minutes (0 = never).
+  # AFK players still count as "online", so the server stays up while they are connected.
+  afk_kick_minutes: 0
+  # Any other server.properties key (e.g. allow-flight: true)
+  extra_properties: {}
+
+players:
+  # false = anyone with a real (paid, Microsoft-authenticated) Minecraft Java
+  # account who knows the address can join. true = only usernames listed below.
+  whitelist_enabled: false
+  # Minecraft usernames allowed to join when whitelist_enabled is true.
+  whitelist: []
+  # Usernames with operator (admin) powers in-game.
+  operators: []
+
+lifecycle:
+  # Save, back up and turn the VM off after this many minutes with nobody online.
+  idle_shutdown_minutes: 15
+  # After start, wait at least this long for the first player before shutting down.
+  startup_grace_minutes: 20
+
+limits:
+  # Runtime limits (UTC days/months). These can only LOWER the hard ceilings
+  # configured in the infrastructure (6 h/day, 6 h/session, 180 h/month).
+  daily_hours: 6
+  session_hours: 6
+  monthly_hours: 180

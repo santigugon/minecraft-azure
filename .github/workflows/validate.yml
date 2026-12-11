@@ -1,0 +1,74 @@
+# Unprivileged checks for every PR (including forks) and every push.
+# No Azure access, no secrets. Posts a compatibility report on PRs when it can.
+name: validate
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to validate
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: validate-${{ github.event.pull_request.number || inputs.ref || github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || '' }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r scripts/requirements.txt
+      - name: Config schema
+        run: python -m scripts.mcrelease validate
+      - name: Mod compatibility report
+        id: report
+        run: |
+          git fetch --depth=1 origin main:refs/remotes/origin/main 2>/dev/null || true
+          git show origin/main:config/mods.lock.json > /tmp/base-lock.json 2>/dev/null || echo '{}' > /tmp/base-lock.json
+          set +e
+          python -m scripts.mcrelease report --base /tmp/base-lock.json > /tmp/report.md
+          rc=$?
+          set -e
+          cat /tmp/report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - name: Comment report on PR
+        if: always() && github.event_name == 'pull_request' && steps.report.outcome != 'skipped'
+        continue-on-error: true   # fork PRs get a read-only token; the job summary still has the report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body-file /tmp/report.md --edit-last --create-if-none
+      - name: Release builder tests
+        run: python -m pytest -q tests
+      - name: Deterministic build
+        run: |
+          python -m scripts.mcrelease lock
+          python -m scripts.mcrelease build --out /tmp/a > /tmp/a.json
+          python -m scripts.mcrelease build --out /tmp/b > /tmp/b.json
+          diff /tmp/a.json /tmp/b.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Control plane tests
+        working-directory: control
+        run: npm ci && npm test
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+      - name: Terraform fmt + validate (no backend, no credentials)
+        working-directory: infra
+        run: terraform fmt -check -recursive && terraform init -backend=false -input=false && terraform validate
+      - name: Runtime syntax
+        run: python -m py_compile runtime/*.py infra/vm/loader.py

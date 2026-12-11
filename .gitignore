@@ -1,0 +1,25 @@
+# secrets / local-only inputs — never commit
+*.auto.tfvars
+*.auto.tfvars.json
+*.tfvars
+*.env
+.env*
+local.settings.json
+
+# terraform state & plans (state lives in Azure Blob Storage)
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+*.tfplan
+crash.log
+
+# build outputs
+dist/
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+custom/
+.DS_Store

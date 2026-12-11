@@ -1,0 +1,88 @@
+# Turns a "Request a mod" issue into a proposed config PR with a compatibility
+# report. No Azure credentials. Issue text is untrusted: it only reaches Python
+# through environment variables and is validated against a strict URL pattern.
+name: mod-request
+on:
+  issues:
+    types: [opened, edited, labeled]
+permissions:
+  contents: read
+concurrency:
+  group: mod-request-${{ github.event.issue.number }}
+  cancel-in-progress: true
+jobs:
+  propose:
+    if: contains(github.event.issue.labels.*.name, 'mod-request') && github.event.issue.state == 'open'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r scripts/requirements.txt
+      - name: Parse request
+        id: parse
+        env:
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          python - <<'PY'
+          import os, re, json
+          body = os.environ.get("BODY", "")
+          def field(label):
+              m = re.search(r"###\s*" + re.escape(label) + r"\s*\n+(.*?)(?=\n###|\Z)", body, re.S)
+              v = (m.group(1).strip() if m else "")
+              return "" if v == "_No response_" else v
+          url = field("Modrinth link").split()[0] if field("Modrinth link") else ""
+          ver = field("Exact version (optional)")
+          why = field("Why do you want it? (optional)")[:200]
+          ok = bool(re.fullmatch(r"https://modrinth\.com/(mod|datapack)/[A-Za-z0-9_.-]{2,64}(/version/[A-Za-z0-9_.+-]{1,64})?/?", url)) \
+               and (ver == "" or re.fullmatch(r"[A-Za-z0-9_.+-]{1,64}", ver))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"ok={'true' if ok else 'false'}\n")
+          json.dump({"url": url, "version": ver, "why": why}, open("/tmp/req.json", "w"))
+          PY
+      - name: Reject malformed request
+        if: steps.parse.outputs.ok != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.event.issue.number }}
+        run: gh issue comment "$N" -R "$GITHUB_REPOSITORY" --body "❌ I couldn't read a Modrinth link like \`https://modrinth.com/mod/<name>\`. Please edit the issue."
+      - name: Propose change
+        if: steps.parse.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.event.issue.number }}
+        run: |
+          set -uo pipefail
+          URL=$(jq -r .url /tmp/req.json); VER=$(jq -r .version /tmp/req.json); WHY=$(jq -r .why /tmp/req.json)
+          BR="mod-request/$N"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BR" origin/main
+          cp config/mods.lock.json /tmp/base-lock.json
+          if ! python -m scripts.mcrelease add-mod "$URL" ${VER:+"$VER"} --note "Requested in #$N${WHY:+: $WHY}" 2>/tmp/add.err; then
+            gh issue comment "$N" -R "$GITHUB_REPOSITORY" --body "ℹ️ $(cat /tmp/add.err)"; exit 0
+          fi
+          if python -m scripts.mcrelease lock > /tmp/lock.out 2>&1; then
+            python -m scripts.mcrelease report --base /tmp/base-lock.json > /tmp/report.md || true
+          else
+            { echo "### ❌ This mod can't be added"; echo; sed 's/^/    /' /tmp/lock.out; } > /tmp/report.md
+            gh issue comment "$N" -R "$GITHUB_REPOSITORY" --body-file /tmp/report.md
+            exit 0
+          fi
+          git add config/mods.yaml config/mods.lock.json
+          git commit -q -m "Add mod requested in #$N"
+          git push -q -f origin "$BR"
+          { echo "Requested in #$N."; echo; cat /tmp/report.md; echo; echo "_The owner reviews and merges. Mods run code on the server, so only merge mods you trust._"; } > /tmp/pr.md
+          if gh pr view "$BR" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh pr edit "$BR" -R "$GITHUB_REPOSITORY" --body-file /tmp/pr.md
+          else
+            gh pr create -R "$GITHUB_REPOSITORY" -B main -H "$BR" -t "Add mod: $(basename "${URL%%/version/*}")" --body-file /tmp/pr.md
+          fi
+          gh workflow run validate.yml -R "$GITHUB_REPOSITORY" --ref "$BR" || true
+          gh issue comment "$N" -R "$GITHUB_REPOSITORY" --body "✅ Proposal opened: $(gh pr view "$BR" -R "$GITHUB_REPOSITORY" --json url -q .url)"

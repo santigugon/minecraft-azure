@@ -1,0 +1,9 @@
+node_modules
+dist
+test
+scripts
+*.ts
+!dist/**
+local.settings.json
+tsconfig.json
+.funcignore

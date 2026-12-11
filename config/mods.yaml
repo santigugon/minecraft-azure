@@ -1,0 +1,20 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Mods — what you WANT installed. Edit this list on GitHub, or use the
+#  "Request a mod" issue form. Do NOT edit mods.lock.json (it is generated).
+#
+#  Each entry:
+#    - project: sodium            # Modrinth slug, project ID, or https://modrinth.com/mod/<slug> URL
+#      version: null              # optional: exact Modrinth version ID or version number to pin
+#      side: auto                 # auto | both | server | client
+#                                 #   auto   = follow the mod's own Modrinth metadata
+#                                 #   both   = server AND every player must have it
+#                                 #   server = server only (players don't need it)
+#                                 #   client = only in the player pack (never on the server)
+#      note: "why we want it"     # optional free text
+#
+#  Required dependencies (e.g. Fabric API) are added automatically.
+#  Only stable ("release") versions compatible with the Minecraft version and
+#  loader in server.yaml are accepted, unless you pin an exact version.
+# ─────────────────────────────────────────────────────────────────────────────
+
+mods: []

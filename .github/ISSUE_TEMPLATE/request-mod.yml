@@ -1,0 +1,27 @@
+name: Request a mod
+description: Ask for a mod to be added to the Minecraft server. A bot checks compatibility and opens a proposal for the owner to approve.
+title: "Mod request: "
+labels: ["mod-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Paste the **Modrinth** link of the mod (for example `https://modrinth.com/mod/sodium`).
+        A bot will check that it works with our Minecraft version and open a proposal.
+        The owner approves it; it is installed the **next time the server starts**.
+  - type: input
+    id: url
+    attributes:
+      label: Modrinth link
+      placeholder: https://modrinth.com/mod/<name>
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Exact version (optional)
+      description: Leave empty to use the newest stable version that matches our Minecraft version.
+  - type: textarea
+    id: why
+    attributes:
+      label: Why do you want it? (optional)

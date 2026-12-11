@@ -1,0 +1,18 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Custom artifacts — JARs/archives that are NOT on Modrinth.
+#
+#  Big files never go in Git. A maintainer uploads the file to the private
+#  `releases` storage container under `custom/<id>/<filename>` (see docs/GUIDE.md),
+#  then references it here with its SHA-256 hash. The release build and the
+#  server both refuse a file whose hash does not match.
+#
+#  Each entry:
+#    - id: my-mod-1-0-0                # immutable id (lowercase, digits, dashes)
+#      filename: my-mod-1.0.0.jar      # file name inside custom/<id>/
+#      sha256: "<64 hex chars>"
+#      kind: mod                       # mod | datapack
+#      side: both                      # both | server | client
+#      note: "where it came from / license"
+# ─────────────────────────────────────────────────────────────────────────────
+
+artifacts: []

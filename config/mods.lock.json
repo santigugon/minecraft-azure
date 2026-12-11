@@ -1,0 +1,19 @@
+{
+  "context": {
+    "loader": "fabric",
+    "loader_version": "0.20.1",
+    "minecraft": "26.3"
+  },
+  "format": 1,
+  "generated_by": "scripts/mcrelease (do not edit by hand)",
+  "loader": {
+    "installer_version": "1.1.2",
+    "type": "fabric",
+    "version": "0.20.1"
+  },
+  "mods": [],
+  "runtime": {
+    "image": "itzg/minecraft-server:2026.12.0-java25@sha256:a24eddcd8030a3d1debf24ab0a569203838481abf77bcf8225c9ee4254b066b1",
+    "java_major": 25
+  }
+}

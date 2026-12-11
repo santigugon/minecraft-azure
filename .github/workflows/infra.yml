@@ -1,0 +1,98 @@
+# Infrastructure + control-plane deployment. Runs only for infra/ or control/
+# changes on main (never for mod/config edits), in the protected `infra`
+# environment, with OIDC credentials limited to the Minecraft resource group.
+name: infra
+on:
+  push:
+    branches: [main]
+    paths: ["infra/**", "control/**", ".github/workflows/infra.yml"]
+  workflow_dispatch:
+    inputs:
+      register_commands:
+        description: Re-register Discord commands
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: infra
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: infra
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_INFRA }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_discord_app_id: ${{ vars.DISCORD_APP_ID }}
+      TF_VAR_discord_public_key: ${{ vars.DISCORD_PUBLIC_KEY }}
+      TF_VAR_discord_guild_id: ${{ vars.DISCORD_GUILD_ID }}
+      TF_VAR_discord_owner_ids: ${{ vars.DISCORD_OWNER_IDS }}
+      TF_VAR_discord_play_role_ids: ${{ vars.DISCORD_PLAY_ROLE_IDS }}
+      TF_VAR_release_publisher_principal_id: ${{ vars.RELEASE_PUBLISHER_PRINCIPAL_ID }}
+      TF_VAR_infra_deployer_principal_id: ${{ vars.INFRA_DEPLOYER_PRINCIPAL_ID }}
+      TF_VAR_operator_principal_ids: ${{ vars.OPERATOR_PRINCIPAL_IDS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID_INFRA }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Guard subscription
+        run: test "$(az account show --query id -o tsv)" = "a3cc3906-f16d-4b9a-a2f1-e5d79ebca7a5"
+      - name: Terraform plan
+        working-directory: infra
+        run: |
+          terraform init -input=false -backend-config=backend.hcl
+          terraform plan -input=false -out=tfplan -detailed-exitcode || rc=$?
+          echo "rc=${rc:-0}" >> "$GITHUB_ENV"
+          terraform show -no-color tfplan > /tmp/plan.txt
+          # Safety net: never replace/destroy the VM, world disk or storage from CI.
+          if grep -E '^\s*# (azurerm_linux_virtual_machine\.game|azurerm_managed_disk\.world|azurerm_storage_account\.main) .*(must be replaced|will be destroyed)' /tmp/plan.txt; then
+            echo "::error::Plan would replace/destroy the VM, world disk or storage. Refusing."; exit 1
+          fi
+      - name: Terraform apply
+        if: env.rc == '2'
+        working-directory: infra
+        run: terraform apply -input=false tfplan
+      - name: Enforce identity-only storage for the Functions host
+        # The azurerm provider injects key-based AzureWebJobsStorage /
+        # DEPLOYMENT_STORAGE_CONNECTION_STRING on create; shared keys are disabled
+        # on the account, so they must not exist (identity settings are used instead).
+        working-directory: infra
+        run: |
+          FUNC=$(terraform output -raw function_app_name)
+          az functionapp config appsettings delete -g rg-minecraft -n "$FUNC" \
+            --setting-names AzureWebJobsStorage DEPLOYMENT_STORAGE_CONNECTION_STRING -o none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Build + deploy Functions
+        working-directory: control
+        run: |
+          npm ci && npm test && npm prune --omit=dev
+          FUNC=$(cd ../infra && terraform output -raw function_app_name)
+          zip -qr /tmp/func.zip host.json package.json dist/src node_modules
+          az functionapp deployment source config-zip -g rg-minecraft -n "$FUNC" --src /tmp/func.zip -o none
+      - name: Register Discord commands
+        if: inputs.register_commands || contains(github.event.head_commit.message, '[register]')
+        working-directory: control
+        run: |
+          npm ci && npm run build
+          KV=$(cd ../infra && terraform output -raw key_vault_name)
+          export DISCORD_BOT_TOKEN=$(az keyvault secret show --vault-name "$KV" -n discord-bot-token --query value -o tsv)
+          echo "::add-mask::$DISCORD_BOT_TOKEN"
+          export INTERACTIONS_URL=$(cd ../infra && terraform output -raw interactions_url)
+          DISCORD_APP_ID=${{ vars.DISCORD_APP_ID }} DISCORD_GUILD_ID=${{ vars.DISCORD_GUILD_ID }} npm run register-commands

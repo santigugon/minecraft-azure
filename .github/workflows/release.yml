@@ -1,0 +1,84 @@
+# Content pipeline: after a merge to main, lock mods, build an immutable release
+# + client pack, and publish them to private Blob Storage. Can only touch the
+# `releases` and `clientpacks` containers. Never touches the VM or infrastructure.
+name: release
+on:
+  push:
+    branches: [main]
+    paths: ["config/**", "runtime/**", "scripts/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write   # commit the regenerated lockfile
+      id-token: write   # Azure OIDC (no stored secrets)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r scripts/requirements.txt
+      - name: Lock mods
+        run: |
+          python -m scripts.mcrelease lock
+          if ! git diff --quiet config/mods.lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add config/mods.lock.json
+            git commit -m "chore: update mods.lock.json [skip ci]"
+            git push origin HEAD:main
+          fi
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID_RELEASE }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and publish
+        env:
+          SA: ${{ vars.STORAGE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          test "$(az account show --query id -o tsv)" = "a3cc3906-f16d-4b9a-a2f1-e5d79ebca7a5"
+          mkdir -p custom
+          python - <<'PY' > /tmp/custom.txt
+          import yaml
+          for a in (yaml.safe_load(open("config/custom-artifacts.yaml")) or {}).get("artifacts") or []:
+              print(f"{a['id']} {a['filename']}")
+          PY
+          while read -r id fn; do
+            [ -n "$id" ] || continue
+            mkdir -p "custom/$id"
+            az storage blob download --auth-mode login --account-name "$SA" -c releases -n "custom/$id/$fn" -f "custom/$id/$fn" -o none
+          done < /tmp/custom.txt
+          python -m scripts.mcrelease build --out dist --custom-dir custom > /tmp/build.json
+          RID=$(jq -r .release_id /tmp/build.json); D="dist/$RID"
+          az storage blob download --auth-mode login --account-name "$SA" -c releases -n pointers/desired.json -f /tmp/prev.json -o none 2>/dev/null || rm -f /tmp/prev.json
+          python -m scripts.mcrelease pointer --build-dir "$D" --previous /tmp/prev.json --commit "$GITHUB_SHA" \
+            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --out /tmp/pointer.json
+          if [ -f /tmp/prev.json ] && [ "$(jq -r .release_id /tmp/prev.json)" = "$RID" ]; then
+            echo "Release $RID is already current — nothing to publish."; exit 0
+          fi
+          # immutable artifacts: never overwrite an existing release id
+          for f in bundle.tar.gz release.json; do
+            az storage blob upload --auth-mode login --account-name "$SA" -c releases -n "releases/$RID/$f" -f "$D/$f" --overwrite false -o none \
+              || echo "releases/$RID/$f already exists (immutable)"
+          done
+          MR=$(jq -r .mrpack_name /tmp/build.json)
+          az storage blob upload --auth-mode login --account-name "$SA" -c clientpacks -n "$RID/$MR" -f "$D/$MR" --overwrite false -o none \
+            || echo "client pack already exists (immutable)"
+          az storage blob upload --auth-mode login --account-name "$SA" -c releases -n "pointers/history/$(date -u +%Y%m%dT%H%M%SZ)-$RID.json" -f /tmp/pointer.json -o none
+          az storage blob upload --auth-mode login --account-name "$SA" -c releases -n pointers/desired.json -f /tmp/pointer.json --overwrite true -o none
+          {
+            echo "### Published release \`$RID\`"
+            echo "- Minecraft $(jq -r .minecraft /tmp/pointer.json), $(jq -r '.loader.type + " " + .loader.version' /tmp/pointer.json)"
+            echo "- World-affecting: $(jq -r .world_affecting /tmp/pointer.json)"
+            echo "- Players must update their pack: $(jq -r .client_update_required /tmp/pointer.json)"
+            echo "- Applies on the next server start (/play). Nobody is kicked."
+          } >> "$GITHUB_STEP_SUMMARY"
