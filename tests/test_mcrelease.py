@@ -13,6 +13,7 @@ from scripts.mcrelease.schema import ConfigError, load_all, validate_mods, valid
 
 REPO = Path(__file__).resolve().parents[1]
 SERVER = yaml.safe_load((REPO / "config" / "server.yaml").read_text())
+MC = SERVER["minecraft"]["version"]
 
 
 def server(**patch):
@@ -74,7 +75,7 @@ def test_override_paths_are_restricted(tmp_path):
 
 
 # ───────────── resolver (fake Modrinth) ─────────────
-def ver(pid, vid, num, gv=("26.3",), loaders=("fabric",), vtype="release", deps=(), date="2026-10-01"):
+def ver(pid, vid, num, gv=(MC,), loaders=("fabric",), vtype="release", deps=(), date="2026-10-01"):
     return {"id": vid, "project_id": pid, "version_number": num, "version_type": vtype, "game_versions": list(gv),
             "loaders": list(loaders), "date_published": date, "dependencies": list(deps),
             "files": [{"primary": True, "filename": f"{pid}-{num}.jar", "url": f"https://cdn.modrinth.com/data/{pid}/{vid}.jar",
@@ -202,4 +203,4 @@ def test_build_is_deterministic_and_pack_excludes_server_only(tmp_path):
     assert paths == ["mods/shader-1.jar", "mods/api-0.2.jar"] or sorted(paths) == ["mods/api-0.2.jar", "mods/shader-1.jar"]
     assert all(f["env"]["server"] == "unsupported" for f in r1["mrpack_index"]["files"])
     assert [m["slug"] for m in r1["manifest"]["server_mods"]] == ["perf"]
-    assert r1["mrpack_index"]["dependencies"] == {"minecraft": "26.3", "fabric-loader": "0.20.1"}
+    assert r1["mrpack_index"]["dependencies"] == {"minecraft": MC, "fabric-loader": SERVER["loader"]["version"]}
