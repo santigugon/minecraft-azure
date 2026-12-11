@@ -24,7 +24,7 @@ export interface Settings {
   jobsQueue: string;
   ceilings: { dailyHours: number; sessionHours: number; monthlyHours: number; hardMonthlyHours: number };
   startTimeoutMinutes: number;
-  cost: { vmHourlyUsd: number; fixedMonthlyUsd: number; alertLevelsUsd: number[] };
+  cost: { vmHourlyUsd: number; fixedMonthlyUsd: number; alertLevelsUsd: number[]; since?: Date };
 }
 
 let cached: Settings | undefined;
@@ -60,6 +60,7 @@ export function settings(): Settings {
       vmHourlyUsd: Number(process.env.MC_VM_HOURLY_USD ?? 0.546),
       fixedMonthlyUsd: Number(process.env.MC_FIXED_MONTHLY_USD ?? 20),
       alertLevelsUsd: list("MC_COST_ALERT_LEVELS").map(Number).filter((n) => n > 0),
+      since: process.env.MC_COST_SINCE ? new Date(process.env.MC_COST_SINCE) : undefined,
     },
   };
   return cached;

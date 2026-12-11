@@ -232,7 +232,7 @@ export async function handleStatus(appId: string, token: string): Promise<void> 
   {
     const month = await readMonth(monthOf(now));
     const cost = settings().cost;
-    lines.push(`**${L.spend}:** ${T.statusSpend(estimateCostUsd(month, now, cost.vmHourlyUsd, cost.fixedMonthlyUsd).toFixed(0),
+    lines.push(`**${L.spend}:** ${T.statusSpend(estimateCostUsd(month, now, cost.vmHourlyUsd, cost.fixedMonthlyUsd, cost.since).toFixed(0),
       (month.totalSeconds / 3600).toFixed(1))}`);
   }
   if (st.lastSession && power.power === "deallocated") {
@@ -322,7 +322,7 @@ export async function watchdogTick(log: Log): Promise<void> {
   const month = await readMonth(monthOf(now));
   // estimated spend alerts (no Cost Management API on this subscription type)
   const cost = settings().cost;
-  const estimate = estimateCostUsd(month, now, cost.vmHourlyUsd, cost.fixedMonthlyUsd);
+  const estimate = estimateCostUsd(month, now, cost.vmHourlyUsd, cost.fixedMonthlyUsd, cost.since);
   const crossed = newCostAlerts(month, estimate, cost.alertLevelsUsd);
   if (crossed.length) {
     for (const lvl of crossed) {

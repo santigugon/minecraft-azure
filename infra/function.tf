@@ -68,5 +68,6 @@ resource "azurerm_function_app_flex_consumption" "control" {
     MC_VM_HOURLY_USD         = tostring(var.cost_model.vm_hourly_usd)
     MC_FIXED_MONTHLY_USD     = tostring(var.cost_model.fixed_monthly_usd)
     MC_COST_ALERT_LEVELS     = join(",", [for l in var.cost_model.alert_levels_usd : tostring(l)])
+    MC_COST_SINCE            = var.cost_model.since
   }
 }

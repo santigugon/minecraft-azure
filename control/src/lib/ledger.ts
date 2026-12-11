@@ -138,12 +138,15 @@ export function fmtDuration(seconds: number): string {
 }
 
 /** Month-to-date spend estimate: billed VM hours x price + fixed costs prorated by elapsed time. */
-export function estimateCostUsd(month: MonthLedger, now: Date, vmHourlyUsd: number, fixedMonthlyUsd: number): number {
+export function estimateCostUsd(month: MonthLedger, now: Date, vmHourlyUsd: number, fixedMonthlyUsd: number,
+  since?: Date): number {
   const y = Number(month.month.slice(0, 4));
   const m = Number(month.month.slice(5, 7));
-  const start = Date.UTC(y, m - 1, 1);
+  const monthStart = Date.UTC(y, m - 1, 1);
   const end = Date.UTC(y, m, 1);
-  const frac = Math.min(1, Math.max(0, (now.getTime() - start) / (end - start)));
+  // fixed costs only accrue from when the resources were created
+  const start = Math.max(monthStart, since && !Number.isNaN(since.getTime()) ? since.getTime() : monthStart);
+  const frac = Math.min(1, Math.max(0, (now.getTime() - start) / (end - monthStart)));
   return (month.totalSeconds / 3600) * vmHourlyUsd + fixedMonthlyUsd * frac;
 }
 

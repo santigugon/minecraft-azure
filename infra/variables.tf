@@ -71,8 +71,9 @@ variable "cost_model" {
     vm_hourly_usd     = number
     fixed_monthly_usd = number
     alert_levels_usd  = list(number)
+    since             = string
   })
-  default = { vm_hourly_usd = 0.546, fixed_monthly_usd = 20, alert_levels_usd = [100, 125, 140] }
+  default = { vm_hourly_usd = 0.546, fixed_monthly_usd = 20, alert_levels_usd = [100, 125, 140], since = "2026-12-11T04:20:00Z" }
 }
 
 variable "ceilings" {

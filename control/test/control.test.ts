@@ -189,3 +189,13 @@ test("cost estimate + one alert per level per month", () => {
   assert.deepEqual(newCostAlerts(m, 126, [100, 125, 140]), [125]);
   assert.deepEqual(newCostAlerts(m, 99, [100, 125, 140]), []);
 });
+
+test("cost estimate: fixed costs only from the creation date", () => {
+  const m = emptyMonth("2026-12");
+  m.totalSeconds = 1.37 * 3600;
+  const since = new Date("2026-12-11T04:20:00Z");
+  const est = estimateCostUsd(m, new Date("2026-12-11T07:00:00Z"), 0.546, 20, since);
+  assert.ok(est < 1, `expected < $1, got ${est}`);
+  // without a creation date the whole month-to-date is prorated
+  assert.ok(estimateCostUsd(m, new Date("2026-12-11T07:00:00Z"), 0.546, 20) > 6);
+});
