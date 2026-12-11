@@ -32,11 +32,11 @@ test("authorization: guild, owner-only commands, roles", () => {
     ceilings: ceil, startTimeoutMinutes: 25 } as Settings);
   const mk = (guild: string, user: string, roles: string[]) =>
     ({ id: "1", application_id: "app", type: 2, token: "t", guild_id: guild, member: { roles, user: { id: user, username: "u" } } }) as Interaction;
-  assert.match(authorize(mk("OTHER", "OWNER", []), "play")!, /home Discord server/);
+  assert.match(authorize(mk("OTHER", "OWNER", []), "play")!, /POMOS/);
   assert.equal(authorize(mk("G", "OWNER", []), "stop"), null);
-  assert.match(authorize(mk("G", "FRIEND", ["R1"]), "stop")!, /owner/);
+  assert.match(authorize(mk("G", "FRIEND", ["R1"]), "stop")!, /sangugon/);
   assert.equal(authorize(mk("G", "FRIEND", ["R1"]), "play"), null);
-  assert.match(authorize(mk("G", "FRIEND", ["R2"]), "play")!, /role/);
+  assert.match(authorize(mk("G", "FRIEND", ["R2"]), "play")!, /rol/);
   assert.equal(authorize(mk("G", "OWNER", []), "play"), null);
   setSettings(undefined);
 });

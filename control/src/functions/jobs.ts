@@ -3,6 +3,7 @@
 import { app, type InvocationContext } from "@azure/functions";
 import { settings } from "../lib/config";
 import { editOriginal } from "../lib/discord";
+import { T } from "../texts";
 import { handleCheck, handleExtend, handlePack, handlePlay, handleStatus, handleStop } from "../lib/control";
 
 interface CommandJob { type: "command"; command: string; interactionId: string; token: string; userId: string; hours?: number }
@@ -25,7 +26,7 @@ export async function jobs(message: unknown, ctx: InvocationContext): Promise<vo
   } catch (e) {
     ctx.error(`job ${job.command} interaction=${job.interactionId} failed: ${(e as Error).message}`);
     if ((ctx.triggerMetadata?.dequeueCount as number | undefined ?? 1) >= 3) {
-      await editOriginal(appId, job.token, "❌ Something went wrong. Please try again in a minute.").catch(() => undefined);
+      await editOriginal(appId, job.token, T.genericError()).catch(() => undefined);
       return;
     }
     throw e; // let the queue retry

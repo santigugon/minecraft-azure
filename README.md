@@ -2,7 +2,7 @@
 
 A private Fabric Minecraft server for a Discord community. It runs **only while people play**:
 
-- **`/play`** in Discord turns on an Azure VM. The bot replies with the address when Minecraft is ready.
+- **`/pomos-jugar`** in Discord turns on an Azure VM. The bot replies with the address when Minecraft is ready.
 - When nobody has been online for **15 minutes**, the server saves the world, backs it up to Blob Storage
   and **deallocates** the VM. A deallocated VM costs $0/hour.
 - The Minecraft version, loader, mods and settings all live in [`config/`](config/). You edit them on
@@ -14,11 +14,11 @@ A private Fabric Minecraft server for a Discord community. It runs **only while 
 
 | Command | Who | What |
 |---|---|---|
-| `/play` | everyone in the server (or a configured role) | start the server; you get pinged when it's ready |
-| `/status` | everyone | VM state, Minecraft state, players, release, play time left |
-| `/pack` | everyone | download link for the matching client mod pack (valid 24 h) |
-| `/stop` | owner | save, back up and turn off now |
-| `/extend hours:1-3` | owner | extra play time, capped by the monthly budget ceiling |
+| `/pomos-jugar` | everyone in the server (or a configured role) | start the server; you get pinged when it's ready |
+| `/pomos-estado` | everyone | VM state, Minecraft state, players, release, play time left |
+| `/pomos-mods` | everyone | download link for the matching client mod pack (valid 24 h) |
+| `/pomos-apagar` | owner | save, back up and turn off now |
+| `/pomos-extender horas:1-3` | owner | extra play time, capped by the monthly budget ceiling |
 
 ## Architecture
 

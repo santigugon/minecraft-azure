@@ -2,19 +2,24 @@
 // Usage: DISCORD_BOT_TOKEN=... DISCORD_APP_ID=... DISCORD_GUILD_ID=... INTERACTIONS_URL=... node dist/scripts/register-commands.js
 // The bot token is read from the environment only; it is never printed.
 
+import { COMMAND_DESCRIPTIONS, COMMAND_NAMES } from "../src/texts";
+
 const API = "https://discord.com/api/v10";
 
 const commands = [
-  { name: "play", description: "Start the Minecraft server (takes a few minutes)", type: 1 },
-  { name: "status", description: "Is the server on? Who is playing? How much play time is left?", type: 1 },
-  { name: "pack", description: "Get the client mod pack download link and server address", type: 1 },
-  { name: "stop", description: "(Owner) Save, back up and turn the server off now", type: 1, default_member_permissions: "0" },
+  { name: COMMAND_NAMES.play, description: COMMAND_DESCRIPTIONS.play, type: 1 },
+  { name: COMMAND_NAMES.status, description: COMMAND_DESCRIPTIONS.status, type: 1 },
+  { name: COMMAND_NAMES.pack, description: COMMAND_DESCRIPTIONS.pack, type: 1 },
+  { name: COMMAND_NAMES.stop, description: COMMAND_DESCRIPTIONS.stop, type: 1, default_member_permissions: "0" },
   {
-    name: "extend", description: "(Owner) Add extra play time for today (bounded by the monthly budget)", type: 1,
-    default_member_permissions: "0",
-    options: [{ name: "hours", description: "Extra hours (1-3)", type: 4, required: true, min_value: 1, max_value: 3 }],
+    name: COMMAND_NAMES.extend, description: COMMAND_DESCRIPTIONS.extend, type: 1, default_member_permissions: "0",
+    options: [{ name: "horas", description: COMMAND_DESCRIPTIONS.extendHours, type: 4, required: true, min_value: 1, max_value: 3 }],
   },
 ];
+for (const c of commands) {
+  if (!/^[-_\p{Ll}\p{N}]{1,32}$/u.test(c.name)) throw new Error(`invalid command name "${c.name}" (1-32 lowercase chars, no spaces)`);
+  if (c.description.length < 1 || c.description.length > 100) throw new Error(`description too long for /${c.name}`);
+}
 
 async function call(method: string, path: string, token: string, body?: unknown) {
   const r = await fetch(`${API}${path}`, {

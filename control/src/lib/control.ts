@@ -5,6 +5,7 @@ import {
   type PowerState,
 } from "./azure";
 import { settings } from "./config";
+import { T } from "../texts";
 import { editOriginal, followUp } from "./discord";
 import {
   accrue, emptyMonth, effectiveLimits, estimateCostUsd, extend, fmtDuration, monthOf, newCostAlerts, remaining, type Cursor, type Limits,
@@ -82,9 +83,7 @@ export async function handlePlay(appId: string, token: string, interactionId: st
     power.power === "deallocating" || st.status === "stopping";
 
   if (r.minSeconds < MIN_START_SECONDS && (power.power === "deallocated" || stoppingNow)) {
-    await editOriginal(appId, token, `⛔ Not enough play time left to start (${fmtDuration(Math.max(0, r.minSeconds))} left). ` +
-      `Today: ${fmtDuration(r.dailySeconds)} · this month: ${fmtDuration(r.monthlySeconds)}. ` +
-      `Daily limits reset at 00:00 UTC.`);
+    await editOriginal(appId, token, T.playOutOfTime(resetText(now, r)));
     return;
   }
 
@@ -122,28 +121,35 @@ export async function handlePlay(appId: string, token: string, interactionId: st
       log(`play: start requested session=${next.sessionId} by=${userId}`);
     } catch (e) {
       await updateJson<ControlState>(C().control, STATE_BLOB, initialState(), (s) =>
-        s.sessionId === next.sessionId ? { ...s, status: "failed", failure: "Azure refused to start the VM" } : undefined);
+        s.sessionId === next.sessionId ? { ...s, status: "failed", failure: "Azure no dejó prender la máquina" } : undefined);
       log(`play: start failed ${(e as Error).message}`);
-      await editOriginal(appId, token, "❌ Azure could not start the server right now. Try `/play` again in a few minutes.");
+      await editOriginal(appId, token, T.playAzureError());
       return;
     }
   }
 
   const ready = next.status === "ready" && hb && hbFresh(hb, now) && hb.phase && READY_PHASES.has(hb.phase);
   if (ready && !stoppingNow) {
-    await editOriginal(appId, token, `✅ The server is already running! Join at **${address()}** ` +
-      `(${hb?.players ?? 0} online, ${fmtDuration(r.minSeconds)} of play time left).`);
+    await editOriginal(appId, token, T.playAlreadyRunning(address(), hb?.players ?? 0, fmtDuration(r.minSeconds)));
     return;
   }
   const waiter: Waiter = { interactionToken: token, userId, sessionId: next.sessionId, createdAt: now.toISOString() };
   await putJson(C().control, `waiters/${interactionId}.json`, waiter);
-  const msg = stoppingNow || next.pendingRestart
-    ? "⏳ The server is just shutting down. It will **start again automatically** right after — I'll ping you here when it's ready."
-    : doStart
-      ? "🚀 Starting the server… this usually takes 2–4 minutes. I'll ping you here when it's ready."
-      : "⏳ The server is already starting. I'll ping you here when it's ready.";
+  const msg = stoppingNow || next.pendingRestart ? T.playShuttingDown()
+    : doStart ? T.playStarting() : T.playAlreadyStarting();
   await editOriginal(appId, token, msg);
   await enqueue(settings().jobsQueue, { type: "check" }, 20);
+}
+
+/** When the binding limit resets: next UTC midnight, or the 1st of next month. */
+export function resetText(now: Date, r: { dailySeconds: number; monthlySeconds: number }): string {
+  const monthly = r.monthlySeconds < MIN_START_SECONDS;
+  const at = monthly
+    ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+    : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  const local = at.toLocaleString("es-MX", { timeZone: "America/Mexico_City", weekday: "long", day: "numeric",
+    month: "long", hour: "2-digit", minute: "2-digit" });
+  return `${local} (hora CDMX)`;
 }
 
 // ─────────────────────────────── waiters / readiness ────────────────────────
@@ -161,13 +167,12 @@ export async function notifyWaiters(log: Log): Promise<{ pending: number }> {
     const isReady = st.status === "ready" && hb && hbFresh(hb, now) && hb.phase && READY_PHASES.has(hb.phase);
     let message: string | null = null;
     if (isReady && sameSession) {
-      message = `✅ <@${w.userId}> the server is **ready**! Join at **${address()}**` +
-        (hb?.update_status?.startsWith("applied") ? ` (updated to ${hb.release}${hb.minecraft ? `, Minecraft ${hb.minecraft}` : ""} — run \`/pack\` if your mods changed)` : "");
+      const note = hb?.update_status?.startsWith("applied") && hb.release ? T.readyUpdateNote(hb.release, hb.minecraft) : "";
+      message = T.readyPing(w.userId, address(), note);
     } else if (st.status === "failed" || (st.status === "off" && !st.pendingRestart && age > 90_000)) {
-      message = `❌ <@${w.userId}> the server could not start: ${st.failure ?? st.lastSession?.reason ?? "unknown problem"}. ` +
-        "Try `/play` again; if it keeps failing, tell the server owner.";
+      message = T.startFailed(w.userId, st.failure ?? st.lastSession?.reason ?? "quién sabe qué pasó");
     } else if (age > WAITER_TTL_MS) {
-      message = `⌛ <@${w.userId}> it's taking longer than usual. Use \`/status\` to check, I can't update this message anymore.`;
+      message = T.tooSlow(w.userId);
     }
     if (!message) {
       pending++;
@@ -196,53 +201,45 @@ export async function handleCheck(log: Log): Promise<void> {
 }
 
 // ─────────────────────────────── /status ────────────────────────────────────
-const PHASE_TEXT: Record<string, string> = {
-  booting: "VM booting", applying_update: "applying an update", testing_update: "testing an update on a copy of the world",
-  starting_minecraft: "Minecraft starting", ready: "ready", idle_countdown: "ready (nobody online)",
-  shutdown_intent: "about to shut down (nobody online)", stopping: "saving and stopping", backing_up: "backing up the world",
-  deallocating: "turning the VM off", failed: "failed", restarting_after_crash: "restarting after a crash",
-};
-
 export async function handleStatus(appId: string, token: string): Promise<void> {
   const now = new Date();
   const [power, hb, st] = await Promise.all([vmPowerState(), readHeartbeat(), readState()]);
   const { r, pointer } = await currentRemaining(now, st.sessionId);
   const mine = hb && hbForSession(hb, st) && hbFresh(hb, now);
-  const lines: string[] = [];
-  const vmText: Record<PowerState, string> = { running: "🟢 running", starting: "🟡 starting", stopping: "🟡 stopping",
-    stopped: "🟠 stopped (still billed)", deallocating: "🟡 turning off", deallocated: "⚫ off (not billed)", unknown: "❔ unknown" };
-  lines.push(`**Azure VM:** ${vmText[power.power]}`);
+  const L = T.statusLabels;
+  const lines: string[] = [T.statusTitle()];
+  lines.push(`**${L.vm}:** ${T.statusVm[power.power] ?? power.power}`);
   if (power.power === "deallocated") {
-    lines.push(`**Minecraft:** off — use \`/play\` to start it`);
+    lines.push(`**${L.minecraft}:** ${T.statusMinecraftOff()}`);
   } else {
-    lines.push(`**Minecraft:** ${mine ? PHASE_TEXT[hb!.phase ?? ""] ?? hb!.phase : st.status === "starting" ? "waiting for the VM" : "no recent report"}`);
+    lines.push(`**${L.minecraft}:** ${mine ? T.phases[hb!.phase ?? ""] ?? hb!.phase : st.status === "starting" ? T.statusWaitingVm : T.statusNoReport}`);
     if (mine && hb!.players !== undefined) {
-      lines.push(`**Players online:** ${hb!.players}${hb!.player_names?.length ? ` (${hb!.player_names.join(", ")})` : ""}`);
+      lines.push(`**${L.players}:** ${hb!.players}${hb!.player_names?.length ? ` (${hb!.player_names.join(", ")})` : ""}`);
     }
     if (mine && hb!.phase === "idle_countdown" && hb!.idle_threshold_seconds) {
-      lines.push(`**Auto-shutdown in:** ~${fmtDuration(hb!.idle_threshold_seconds - (hb!.idle_seconds ?? 0))} if nobody joins`);
+      lines.push(`**${L.autoOff}:** ${T.statusAutoOff(fmtDuration(hb!.idle_threshold_seconds - (hb!.idle_seconds ?? 0)))}`);
     }
-    lines.push(`**Address:** ${address()}`);
+    lines.push(`**${L.address}:** ${address()}`);
   }
-  if (st.pendingRestart) lines.push("**Restart queued:** yes (after the current shutdown)");
-  if (st.status === "failed" && st.failure) lines.push(`**Last problem:** ${st.failure}`);
+  if (st.pendingRestart) lines.push(`**${L.restartQueued}:** ${T.statusRestartQueued}`);
+  if (st.status === "failed" && st.failure) lines.push(`**${L.lastProblem}:** ${st.failure}`);
   const running = mine ? hb!.release : undefined;
-  lines.push(`**Release:** ${running ?? "—"}${pointer && pointer.release_id !== running ? ` · pending: ${pointer.release_id} (applies on next start)` : ""}` +
+  lines.push(`**${L.release}:** ${running ?? "—"}${pointer && pointer.release_id !== running ? ` · ${L.pending}: ${pointer.release_id}` : ""}` +
     ` · Minecraft ${pointer?.minecraft ?? "?"}`);
-  if (hb?.update_status && mine) lines.push(`**Update:** ${hb.update_status}`);
-  lines.push(`**Play time left:** ${fmtDuration(r.minSeconds)} (today ${fmtDuration(r.dailySeconds)} of ${r.caps.daily} h · ` +
-    `session ${fmtDuration(r.sessionSeconds)} of ${r.caps.session} h · month ${fmtDuration(r.monthlySeconds)} of ${r.caps.monthly} h). Days reset 00:00 UTC.`);
+  if (hb?.update_status && mine) lines.push(`**${L.update}:** ${hb.update_status}`);
+  lines.push(`**${L.timeLeft}:** ${T.statusTimeLeft(fmtDuration(r.minSeconds), fmtDuration(r.dailySeconds), r.caps.daily,
+    fmtDuration(r.sessionSeconds), r.caps.session, fmtDuration(r.monthlySeconds), r.caps.monthly)}`);
   {
     const month = await readMonth(monthOf(now));
     const cost = settings().cost;
-    lines.push(`**Estimated spend this month:** ~$${estimateCostUsd(month, now, cost.vmHourlyUsd, cost.fixedMonthlyUsd).toFixed(0)} ` +
-      `(${(month.totalSeconds / 3600).toFixed(1)} h of server time)`);
+    lines.push(`**${L.spend}:** ${T.statusSpend(estimateCostUsd(month, now, cost.vmHourlyUsd, cost.fixedMonthlyUsd).toFixed(0),
+      (month.totalSeconds / 3600).toFixed(1))}`);
   }
   if (st.lastSession && power.power === "deallocated") {
     const ls = st.lastSession;
-    lines.push(`**Last shutdown:** ${ls.endedAt.slice(0, 16).replace("T", " ")} UTC` +
-      `${ls.reason ? ` (${ls.reason})` : ""}${ls.cleanSave === false ? " ⚠️ clean save not confirmed" : ""}` +
-      `${ls.backupOk === false ? " ⚠️ backup failed" : ""}`);
+    lines.push(`**${L.lastShutdown}:** ${ls.endedAt.slice(0, 16).replace("T", " ")} UTC` +
+      `${ls.reason ? ` (${ls.reason})` : ""}${ls.cleanSave === false ? T.statusUncleanSave : ""}` +
+      `${ls.backupOk === false ? T.statusBackupFailed : ""}`);
   }
   await editOriginal(appId, token, lines.join("\n"));
 }
@@ -251,20 +248,14 @@ export async function handleStatus(appId: string, token: string): Promise<void> 
 export async function handlePack(appId: string, token: string): Promise<void> {
   const p = await readPointer();
   if (!p) {
-    await editOriginal(appId, token, "No release has been published yet.");
+    await editOriginal(appId, token, T.packNone());
     return;
   }
   const url = await blobReadSas(C().clientpacks, `${p.release_id}/${p.client_pack.filename}`, 24);
   const mods = p.client_mods.length
-    ? p.client_mods.map((m) => `• ${m.title} ${m.version_number}${m.install_server ? "" : " (client-only)"}`).join("\n")
-    : "• none — plain Fabric, any player can join with the vanilla launcher too";
-  await editOriginal(appId, token, [
-    `**Client pack** for release \`${p.release_id}\` — Minecraft **${p.minecraft}**, ${p.loader.type} loader ${p.loader.version}`,
-    `Download (link valid 24 h): ${url}`,
-    "Install: open **Modrinth App** or **Prism Launcher** → *Add instance / Import* → choose the downloaded `.mrpack` file.",
-    `Mods for players:\n${mods}`,
-    `Server address: **${address()}**`,
-  ].join("\n"));
+    ? p.client_mods.map((m) => `• ${m.title} ${m.version_number}${m.install_server ? "" : " (solo jugadores)"}`).join("\n")
+    : T.packNoMods();
+  await editOriginal(appId, token, T.pack(p.release_id, p.minecraft, `${p.loader.type} ${p.loader.version}`, url, mods, address()));
 }
 
 // ─────────────────────────────── /stop, /extend ─────────────────────────────
@@ -272,14 +263,14 @@ export async function handleStop(appId: string, token: string, userId: string, l
   const now = new Date();
   const power = await vmPowerState();
   if (power.power === "deallocated") {
-    await editOriginal(appId, token, "The server is already off.");
+    await editOriginal(appId, token, T.stopAlreadyOff());
     return;
   }
   await updateJson<ControlState>(C().control, STATE_BLOB, initialState(), (s) => ({ ...s, stopRequestedAt: now.toISOString(),
     pendingRestart: false }));
   await setDirectives({ stop_requested_at: now.toISOString() });
   log(`stop requested by ${userId}`);
-  await editOriginal(appId, token, "🛑 Stop requested. Players get a 60-second warning, then the world is saved, backed up and the VM turns off.");
+  await editOriginal(appId, token, T.stopRequested());
 }
 
 export async function handleExtend(appId: string, token: string, hours: number, log: Log): Promise<void> {
@@ -291,12 +282,12 @@ export async function handleExtend(appId: string, token: string, hours: number, 
     return result.ok ? m : undefined;
   });
   if (!result.ok) {
-    await editOriginal(appId, token, `❌ Not extended: ${result.reason}`);
+    await editOriginal(appId, token, T.extendFail(result.reason ?? ""));
     return;
   }
   log(`extension +${hours}h`);
   const { r } = await currentRemaining(now, st.sessionId);
-  await editOriginal(appId, token, `✅ Added ${hours} h for today/this session/this month. Play time left now: ${fmtDuration(r.minSeconds)}.`);
+  await editOriginal(appId, token, T.extendOk(hours, fmtDuration(r.minSeconds)));
 }
 
 // ─────────────────────────────── watchdog ───────────────────────────────────

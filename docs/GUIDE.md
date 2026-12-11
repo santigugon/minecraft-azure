@@ -1,12 +1,12 @@
 # Everyday guide
 
 ## Playing
-1. Type **`/play`** in the POMOS Discord. The bot pings you when the server is ready, usually after 2–4 minutes.
+1. Type **`/pomos-jugar`** in the POMOS Discord. The bot pings you when the server is ready, usually after 2–4 minutes.
 2. In Minecraft Java, open **Multiplayer → Add Server** and enter **`mc-i81xpu.westus2.cloudapp.azure.com`**.
 3. Once nobody has been online for 15 minutes, the server saves, backs up and turns itself off.
 
-Other commands: **`/status`** shows whether it's on, who's playing and how much play time is left.
-**`/pack`** gives the mod pack download link. The owner can also use **`/stop`** and **`/extend hours:1-3`**.
+Other commands: **`/pomos-estado`** shows whether it's on, who's playing and how much play time is left.
+**`/pomos-mods`** gives the mod pack download link. The owner can also use **`/pomos-apagar`** and **`/pomos-extender horas:1-3`**.
 
 Play-time limits (UTC): **6 h per day, 6 h per session, 180 h per month**. Days reset at 00:00 UTC.
 
@@ -39,7 +39,7 @@ The owner merges the proposal if they trust the mod. Mods run code on the server
 
 ## When mods change: updating your client
 If the proposal says **"Players must update their client pack: YES"**, then after the next start every player:
-1. runs `/pack` in Discord
+1. runs `/pomos-mods` in Discord
 2. downloads the `.mrpack` file
 3. imports it in the **Modrinth App** or **Prism Launcher** (*Add instance → Import*).
 

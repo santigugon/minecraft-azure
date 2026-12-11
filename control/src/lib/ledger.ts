@@ -116,10 +116,10 @@ export function remaining(month: MonthLedger, cursor: Cursor, limits: Limits, ce
 /** Owner extension: +hours for today, this session and this month, never past the hard monthly ceiling. */
 export function extend(month: MonthLedger, limits: Limits, ceil: Ceilings, now: Date, sessionId: string | null,
   hours: number): { ok: boolean; reason?: string } {
-  if (!Number.isInteger(hours) || hours < 1 || hours > 3) return { ok: false, reason: "hours must be 1, 2 or 3" };
+  if (!Number.isInteger(hours) || hours < 1 || hours > 3) return { ok: false, reason: "tienen que ser 1, 2 o 3 horas" };
   const newMonthly = limits.monthlyHours + month.extensions.monthlyHours + hours;
   if (newMonthly > ceil.hardMonthlyHours) {
-    return { ok: false, reason: `that would exceed the hard monthly ceiling of ${ceil.hardMonthlyHours} h (budget protection)` };
+    return { ok: false, reason: `se pasaría del máximo de ${ceil.hardMonthlyHours} h al mes (para no acabarnos los créditos)` };
   }
   const today = dayOf(now);
   month.extensions.monthlyHours += hours;

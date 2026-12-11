@@ -626,12 +626,12 @@ class Agent:
                 for mins in (15, 5, 1):
                     if left <= mins * 60 and mins not in self.warned and left > 0:
                         self.warned.add(mins)
-                        self.server.say(f"Play-time limit reached in {mins} minute(s). The server will save and stop.")
+                        self.server.say(f"🥃 Se acaba el tiempo de juego en {mins} minuto(s). Ricky gei va a guardar y apagar el server.")
                 if left <= 0:
                     return self.shutdown("runtime-limit", graceful=True)
             stop_at = parse_iso(d.get("stop_requested_at"))
             if stop_at and stop_at.timestamp() > self.started_at - 5:
-                self.server.say("The owner requested a shutdown. Saving and stopping in 60 seconds.")
+                self.server.say("🥃 Sangugon pidió apagar el server. Se guarda y se apaga en 60 segundos.")
                 time.sleep(60)
                 return self.shutdown("owner-stop", graceful=True)
 
@@ -675,7 +675,7 @@ class Agent:
         clean = False
         if self.server and self.server.running():
             if graceful:
-                self.server.say("Server is saving and shutting down. Use /play in Discord to start it again.")
+                self.server.say("🥃 Ricky gei está guardando y apagando el server. Usa /pomos-jugar en Discord para prenderlo otra vez.")
                 time.sleep(3)
             code = self.server.stop()
             tail = self.server.logs_tail(80)
