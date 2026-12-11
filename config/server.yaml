@@ -15,7 +15,7 @@ eula_accepted: true
 minecraft:
   # Exact Minecraft Java version. Changing this upgrades the world (one-way!).
   # The upgrade PR is flagged "world-affecting" and a backup is taken first.
-  version: "26.3"
+  version: "26.4"
 
 loader:
   # Mod loader. Supported: fabric
@@ -33,7 +33,7 @@ runtime:
   memory_max: "10G"
 
 server:
-  motd: "Shidos/Bees Minecraft"
+  motd: "POMOS Minecraft"
   difficulty: normal        # peaceful | easy | normal | hard
   gamemode: survival        # survival | creative | adventure | spectator
   hardcore: false

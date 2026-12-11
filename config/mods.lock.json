@@ -2,7 +2,7 @@
   "context": {
     "loader": "fabric",
     "loader_version": "0.20.1",
-    "minecraft": "26.3"
+    "minecraft": "26.4"
   },
   "format": 1,
   "generated_by": "scripts/mcrelease (do not edit by hand)",
