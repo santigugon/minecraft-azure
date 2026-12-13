@@ -57,7 +57,8 @@ players:
   # Minecraft usernames allowed to join when whitelist_enabled is true.
   whitelist: []
   # Usernames with operator (admin) powers in-game.
-  operators: []
+  operators:
+    - sangugon
 
 lifecycle:
   # Save, back up and turn the VM off after this many minutes with nobody online.
