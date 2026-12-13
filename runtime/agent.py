@@ -297,7 +297,6 @@ def compose_env(m: dict) -> dict:
             env["TYPE"] = "AUTO_CURSEFORGE"
             env["CF_SLUG"] = m["modpack"]["project"]
             env["CF_FILE_ID"] = m["modpack"]["version"]
-            env["CF_API_KEY_FILE"] = "/run/cf_api_key"
         else:
             env["TYPE"] = "MODRINTH"
             env["MODRINTH_MODPACK"] = m["modpack"]["project"]
@@ -318,14 +317,16 @@ def write_compose(m: dict, name: str, data_dir: Path, mods_dir: Path, publish: b
         "image": m["runtime"]["image"],
         "container_name": name,
         "environment": compose_env(m),
-        "volumes": [f"{data_dir}:/data"] + ([] if m.get("modpack") else [f"{mods_dir}:/mods:ro"])
-                   + ([f"{CF_KEY_FILE}:/run/cf_api_key:ro"] if (m.get("modpack") or {}).get("source") == "curseforge" else []),
+        "volumes": [f"{data_dir}:/data"] + ([] if m.get("modpack") else [f"{mods_dir}:/mods:ro"]),
         "stop_grace_period": "200s",
         "restart": "no",
         "stdin_open": True,
         "tty": True,
         "logging": {"driver": "json-file", "options": {"max-size": "20m", "max-file": "3"}},
     }
+    if (m.get("modpack") or {}).get("source") == "curseforge":
+        # "$" must be doubled or docker compose would try to interpolate it
+        svc["environment"]["CF_API_KEY"] = CF_KEY_FILE.read_text().strip().replace("$", "$$")
     if publish:
         svc["ports"] = ["25565:25565/tcp"]   # game port only; RCON (25575) is never published
     doc = {"name": name, "services": {"mc": svc}}
