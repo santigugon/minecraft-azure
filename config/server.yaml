@@ -12,25 +12,31 @@
 # The server refuses to start if this is false.
 eula_accepted: true
 
+# Whole Modrinth modpack (pinned). Everyone must play with this same pack.
+modpack:
+  project: better-mc-fabric-bmc3
+  version: OdTbhRit          # BMC3 v30 (Minecraft 1.21.1, Fabric 0.16.14)
+  name: "Better MC [FABRIC] BMC3 v30"
+
 minecraft:
   # Exact Minecraft Java version. Changing this upgrades the world (one-way!).
   # The upgrade PR is flagged "world-affecting" and a backup is taken first.
-  version: "26.4"
+  version: "1.21.1"
 
 loader:
   # Mod loader. Supported: fabric
   type: fabric
   # Exact Fabric loader + installer versions (https://fabricmc.net/develop/)
-  version: "0.20.1"
+  version: "0.16.14"
   installer_version: "1.1.2"
 
 runtime:
   # Pinned container image (tag + digest). Java 25 is required by Minecraft 26.x.
-  image: "itzg/minecraft-server:2026.12.0-java25@sha256:a24eddcd8030a3d1debf24ab0a569203838481abf77bcf8225c9ee4254b066b1"
-  java_major: 25
+  image: "itzg/minecraft-server:2026.12.0-java21@sha256:b3f2444c7103216e6786d4bc4803881263e56a6820e2177db903fd2d7425a456"
+  java_major: 21
   # Java heap. The VM has 32 GiB; leave plenty for the OS, native memory, backups.
   memory_initial: "4G"
-  memory_max: "10G"
+  memory_max: "12G"
 
 server:
   motd: "POMOS Minecraft"
@@ -42,7 +48,7 @@ server:
   view_distance: 10         # chunks sent to players (2-32)
   simulation_distance: 8    # chunks that tick (2-32)
   spawn_protection: 0
-  level_name: world
+  level_name: world-bmc       # new world for Better MC; the old 26.4 world stays in /srv/mc/data/world
   seed: ""                  # empty = random (only used when the world is first created)
   # Kick players who are AFK for this many minutes (0 = never).
   # AFK players still count as "online", so the server stays up while they are connected.

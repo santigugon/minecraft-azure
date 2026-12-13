@@ -149,6 +149,7 @@ def save_release_state(s: dict) -> None:
 def world_signature(m: dict) -> dict:
     """What a world depends on: MC version, loader, server-side mod set."""
     return {"minecraft": m["minecraft"], "loader": [m["loader"]["type"], m["loader"]["version"]],
+            "modpack": m.get("modpack"),
             "mods": sorted((x["project_id"], x["version_id"]) for x in m["server_mods"]),
             "custom": sorted((a["id"], a["sha256"]) for a in m.get("custom_artifacts", []) if a["kind"] == "mod")}
 
@@ -280,6 +281,13 @@ def compose_env(m: dict) -> dict:
         "CUSTOM_SERVER_PROPERTIES": "\n".join(f"{k}={v}" for k, v in props.items()),
         "TZ": "UTC",
     }
+    if m.get("modpack"):
+        # itzg installs the pinned Modrinth modpack itself (server-side files only)
+        env["TYPE"] = "MODRINTH"
+        env["MODRINTH_MODPACK"] = m["modpack"]["project"]
+        env["MODRINTH_VERSION"] = m["modpack"]["version"]
+        for k in ("FABRIC_LOADER_VERSION", "FABRIC_LAUNCHER_VERSION", "REMOVE_OLD_MODS", "REMOVE_OLD_MODS_INCLUDE"):
+            env.pop(k, None)
     if s.get("seed") not in (None, ""):
         env["SEED"] = str(s["seed"])
     if p["whitelist"]:
@@ -294,7 +302,7 @@ def write_compose(m: dict, name: str, data_dir: Path, mods_dir: Path, publish: b
         "image": m["runtime"]["image"],
         "container_name": name,
         "environment": compose_env(m),
-        "volumes": [f"{data_dir}:/data", f"{mods_dir}:/mods:ro"],
+        "volumes": [f"{data_dir}:/data"] + ([] if m.get("modpack") else [f"{mods_dir}:/mods:ro"]),
         "stop_grace_period": "200s",
         "restart": "no",
         "stdin_open": True,

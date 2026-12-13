@@ -120,7 +120,16 @@ def validate_server(data: Any) -> dict:
         data, "",
         {"eula_accepted": bool, "minecraft": dict, "loader": dict, "runtime": dict,
          "server": dict, "players": dict, "lifecycle": dict, "limits": dict},
+        {"modpack": ((dict, type(None)), None)},
     )
+    modpack = None
+    if isinstance(root.get("modpack"), dict):
+        modpack = v.obj(root["modpack"], "modpack", {"project": str, "version": str, "name": str})
+        if isinstance(modpack.get("project"), str):
+            v.check(bool(SLUG_RE.match(modpack["project"])), "modpack.project", "Modrinth modpack slug")
+        if isinstance(modpack.get("version"), str):
+            v.check(bool(re.match(r"^[A-Za-z0-9]{8}$", modpack["version"])), "modpack.version",
+                    "exact Modrinth version ID (8 characters), so the pack is pinned")
     if root.get("eula_accepted") is False:
         v.err("eula_accepted", "the server owner must accept the Minecraft EULA (set to true)")
 
@@ -220,8 +229,11 @@ def validate_server(data: Any) -> dict:
 
     if v.errors:
         raise ConfigError(v.errors)
-    return {"eula_accepted": root["eula_accepted"], "minecraft": mc, "loader": ld, "runtime": rt,
-            "server": sv, "players": pl, "lifecycle": lc, "limits": lim}
+    out = {"eula_accepted": root["eula_accepted"], "minecraft": mc, "loader": ld, "runtime": rt,
+           "server": sv, "players": pl, "lifecycle": lc, "limits": lim}
+    if modpack:
+        out["modpack"] = modpack
+    return out
 
 
 def parse_project_ref(ref: str) -> tuple[str, str | None]:

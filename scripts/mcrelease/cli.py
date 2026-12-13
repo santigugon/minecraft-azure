@@ -204,12 +204,13 @@ def cmd_add_mod(args) -> int:
 
 def world_signature(m: dict) -> dict:
     return {"minecraft": m["minecraft"], "loader": [m["loader"]["type"], m["loader"]["version"]],
+            "modpack": m.get("modpack"),
             "mods": sorted([x["project_id"], x["version_id"]] for x in m["server_mods"]),
             "custom": sorted([a["id"], a["sha256"]] for a in m.get("custom_artifacts", []) if a["kind"] == "mod")}
 
 
 def client_signature(m: dict) -> dict:
-    return {"minecraft": m["minecraft"], "loader": m["loader"]["version"],
+    return {"minecraft": m["minecraft"], "loader": m["loader"]["version"], "modpack": m.get("modpack"),
             "mods": sorted([x["slug"], x["version_number"]] for x in m["client_mods"])}
 
 
@@ -225,6 +226,7 @@ def cmd_pointer(args) -> int:
         "loader": {"type": man["loader"]["type"], "version": man["loader"]["version"]},
         "client_pack": {"filename": build["mrpack_name"], "sha256": build["mrpack_sha256"]},
         "client_mods": man["client_mods"],
+        "modpack": man.get("modpack"),
         "limits": man["limits"],
         "world_signature": world_signature(man),
         "client_signature": client_signature(man),
