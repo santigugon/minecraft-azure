@@ -124,7 +124,7 @@ def api():
          "shader": proj("shader", "required", "unsupported"), "clash": proj("clash")},
         {"content": [ver("content", "c1", "1.0", deps=[{"project_id": "api", "dependency_type": "required"}]),
                      ver("content", "c2", "2.0-beta", vtype="beta", date="2026-11-01"),
-                     ver("content", "c0", "0.9", gv=("1.21.1",))],
+                     ver("content", "c0", "0.9", gv=("1.20.1",))],
          "api": [ver("api", "a1", "0.1"), ver("api", "a2", "0.2", date="2026-11-01")],
          "perf": [ver("perf", "p1", "1")],
          "shader": [ver("shader", "s1", "1", deps=[{"project_id": "api", "dependency_type": "required"}])],
