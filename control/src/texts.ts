@@ -52,9 +52,10 @@ export const T = {
   tooSlow: (userId: string) =>
     `${EMOJI} ⌛ <@${userId}> ricky gei se está tardando más de lo normal. Checa con ${c("status")}, ya no puedo editar este mensaje.`,
 
-  packModpack: (name: string, url: string, minecraft: string, address: string) => [
+  packModpack: (name: string, url: string, minecraft: string, address: string, curseforge = false) => [
     `${EMOJI} **Modpack del server:** ${name} (Minecraft ${minecraft})`,
-    `1. Instala la **Modrinth App**: https://modrinth.com/app`,
+    curseforge ? `1. Instala la **CurseForge App**: https://www.curseforge.com/download/app`
+               : `1. Instala la **Modrinth App**: https://modrinth.com/app`,
     `2. Abre este link y dale **Instalar** (tiene que ser ESTA versión): ${url}`,
     `3. Juega desde esa instancia y entra a **${address}**`,
   ].join("\n"),

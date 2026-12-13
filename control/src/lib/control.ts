@@ -28,7 +28,7 @@ export interface Pointer {
   loader: { type: string; version: string };
   client_pack: { filename: string; sha256: string };
   client_mods: { title: string; version_number: string; install_server: boolean }[];
-  modpack?: { project: string; version: string; name: string } | null;
+  modpack?: { project: string; version: string; name: string; source?: string } | null;
   limits?: { daily_hours: number; session_hours: number; monthly_hours: number };
   published_at?: string;
   world_affecting?: boolean;
@@ -253,8 +253,11 @@ export async function handlePack(appId: string, token: string): Promise<void> {
     return;
   }
   if (p.modpack) {
-    await editOriginal(appId, token, T.packModpack(p.modpack.name, `https://modrinth.com/modpack/${p.modpack.project}/version/${p.modpack.version}`,
-      p.minecraft, address()));
+    const cf = p.modpack.source === "curseforge";
+    await editOriginal(appId, token, T.packModpack(p.modpack.name,
+      cf ? `https://www.curseforge.com/minecraft/modpacks/${p.modpack.project}/files/${p.modpack.version}`
+         : `https://modrinth.com/modpack/${p.modpack.project}/version/${p.modpack.version}`,
+      p.minecraft, address(), cf));
     return;
   }
   const url = await blobReadSas(C().clientpacks, `${p.release_id}/${p.client_pack.filename}`, 24);

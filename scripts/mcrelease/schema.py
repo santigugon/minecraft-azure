@@ -124,12 +124,15 @@ def validate_server(data: Any) -> dict:
     )
     modpack = None
     if isinstance(root.get("modpack"), dict):
-        modpack = v.obj(root["modpack"], "modpack", {"project": str, "version": str, "name": str})
+        modpack = v.obj(root["modpack"], "modpack", {"project": str, "version": str, "name": str},
+                        {"source": (str, "modrinth")})
+        v.check(modpack.get("source") in ("modrinth", "curseforge"), "modpack.source", "modrinth or curseforge")
         if isinstance(modpack.get("project"), str):
-            v.check(bool(SLUG_RE.match(modpack["project"])), "modpack.project", "Modrinth modpack slug")
+            v.check(bool(SLUG_RE.match(modpack["project"])), "modpack.project", "modpack slug")
         if isinstance(modpack.get("version"), str):
-            v.check(bool(re.match(r"^[A-Za-z0-9]{8}$", modpack["version"])), "modpack.version",
-                    "exact Modrinth version ID (8 characters), so the pack is pinned")
+            pat = r"^[0-9]{4,12}$" if modpack.get("source") == "curseforge" else r"^[A-Za-z0-9]{8}$"
+            v.check(bool(re.match(pat, modpack["version"])), "modpack.version",
+                    "exact version/file ID, so the pack is pinned")
     if root.get("eula_accepted") is False:
         v.err("eula_accepted", "the server owner must accept the Minecraft EULA (set to true)")
 

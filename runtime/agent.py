@@ -181,8 +181,18 @@ def download_url(url: str, dest: Path, sha512: str, size: int) -> None:
     os.replace(tmp, dest)
 
 
+CF_KEY_FILE = Path("/srv/mc/secrets/cf_api_key")
+
+
 def prepare_mods(az: Azure, env: dict, m: dict) -> Path:
     """Materialise managed/<release>/mods with verified files (cache by hash)."""
+    if (m.get("modpack") or {}).get("source") == "curseforge":
+        # CurseForge API key lives only in a private blob; hand it to the container as a file
+        key = az.get_blob(env["VMCONTROL_CONTAINER"], "secrets/curseforge.key").strip()
+        CF_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(CF_KEY_FILE, key)
+        os.chown(CF_KEY_FILE, 1000, 1000)
+        os.chmod(CF_KEY_FILE, 0o400)
     out = MANAGED / m["release_id"] / "mods"
     if (out.parent / ".complete").exists():
         return out
@@ -282,10 +292,16 @@ def compose_env(m: dict) -> dict:
         "TZ": "UTC",
     }
     if m.get("modpack"):
-        # itzg installs the pinned Modrinth modpack itself (server-side files only)
-        env["TYPE"] = "MODRINTH"
-        env["MODRINTH_MODPACK"] = m["modpack"]["project"]
-        env["MODRINTH_VERSION"] = m["modpack"]["version"]
+        # itzg installs the pinned modpack itself (server-side files only)
+        if m["modpack"].get("source") == "curseforge":
+            env["TYPE"] = "AUTO_CURSEFORGE"
+            env["CF_SLUG"] = m["modpack"]["project"]
+            env["CF_FILE_ID"] = m["modpack"]["version"]
+            env["CF_API_KEY_FILE"] = "/run/cf_api_key"
+        else:
+            env["TYPE"] = "MODRINTH"
+            env["MODRINTH_MODPACK"] = m["modpack"]["project"]
+            env["MODRINTH_VERSION"] = m["modpack"]["version"]
         for k in ("FABRIC_LOADER_VERSION", "FABRIC_LAUNCHER_VERSION", "REMOVE_OLD_MODS", "REMOVE_OLD_MODS_INCLUDE"):
             env.pop(k, None)
     if s.get("seed") not in (None, ""):
@@ -302,7 +318,8 @@ def write_compose(m: dict, name: str, data_dir: Path, mods_dir: Path, publish: b
         "image": m["runtime"]["image"],
         "container_name": name,
         "environment": compose_env(m),
-        "volumes": [f"{data_dir}:/data"] + ([] if m.get("modpack") else [f"{mods_dir}:/mods:ro"]),
+        "volumes": [f"{data_dir}:/data"] + ([] if m.get("modpack") else [f"{mods_dir}:/mods:ro"])
+                   + ([f"{CF_KEY_FILE}:/run/cf_api_key:ro"] if (m.get("modpack") or {}).get("source") == "curseforge" else []),
         "stop_grace_period": "200s",
         "restart": "no",
         "stdin_open": True,

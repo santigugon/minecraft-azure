@@ -1,7 +1,7 @@
 {
   "context": {
     "loader": "fabric",
-    "loader_version": "0.16.14",
+    "loader_version": "0.19.2",
     "minecraft": "1.21.1"
   },
   "format": 1,
@@ -9,7 +9,7 @@
   "loader": {
     "installer_version": "1.1.2",
     "type": "fabric",
-    "version": "0.16.14"
+    "version": "0.19.2"
   },
   "mods": [],
   "runtime": {
