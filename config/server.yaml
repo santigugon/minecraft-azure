@@ -66,6 +66,7 @@ players:
   # Usernames with operator (admin) powers in-game.
   operators:
     - sangugon
+    - MaestroD0bel
 
 lifecycle:
   # Save, back up and turn the VM off after this many minutes with nobody online.
