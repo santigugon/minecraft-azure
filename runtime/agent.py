@@ -563,10 +563,25 @@ class Agent:
             self.rep.set(phase="ready", players=0, player_names=[], ready_at=iso())
         return ok
 
+    def os_updates(self) -> None:
+        """Install Ubuntu security updates at boot, BEFORE Minecraft starts.
+        The daily apt timers are off on this VM because their mid-game service
+        restarts (needrestart) killed the running server. needrestart is set to
+        list-only, so nothing gets restarted behind our back here either."""
+        try:
+            Path("/etc/needrestart/conf.d").mkdir(parents=True, exist_ok=True)
+            Path("/etc/needrestart/conf.d/99-no-auto-restart.conf").write_text("$nrconf{restart} = 'l';\n")
+            self.rep.set(phase="booting", note="installing OS security updates")
+            sh(["apt-get", "update", "-q"], timeout=180, check=False)
+            sh(["unattended-upgrade"], timeout=600, check=False)
+        except Exception as e:  # never block the game on this
+            log.warning("OS updates skipped: %s", e)
+
     def boot(self) -> None:
         for d in (STATE, RELEASES, MANAGED, BACKUPS, RUN):
             d.mkdir(parents=True, exist_ok=True)
         self.rep.set(phase="booting", candidate=self.candidate)
+        self.os_updates()
         self.apply_candidate()
         rs = release_state()
         if not rs["current"]:
