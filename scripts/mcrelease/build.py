@@ -94,6 +94,8 @@ def build_client_pack(server: dict, lock: dict, artifacts: list[dict], client_ov
     entries += [(f"overrides/{rel}", data) for rel, data in client_overrides]
     for a in artifacts:
         if a["kind"] == "mod" and a["side"] in ("both", "client"):
+            if a["id"] not in custom_files:
+                raise SystemExit(f"custom artifact {a['id']} goes into the client pack: build needs --custom-dir")
             entries.append((f"overrides/mods/{a['filename']}", custom_files[a["id"]]))
     return _zip(entries), index
 

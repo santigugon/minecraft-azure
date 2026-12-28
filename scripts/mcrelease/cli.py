@@ -109,7 +109,10 @@ def cmd_build(args) -> int:
     if _dump_lock(check) != _dump_lock(lock):
         print("❌ lockfile does not match config — run `lock`", file=sys.stderr)
         return 2
-    custom = _load_custom(cfg, Path(args.custom_dir) if args.custom_dir else None) if cfg.artifacts else {}
+    if args.skip_custom:
+        custom = {}   # CI without storage access: release ID uses only the declared sha256 values
+    else:
+        custom = _load_custom(cfg, Path(args.custom_dir) if args.custom_dir else None) if cfg.artifacts else {}
     rel = build_release(args.repo, cfg.server, lock, cfg.artifacts, custom, cfg.cf_extras)
     out = Path(args.out) / rel["release_id"]
     out.mkdir(parents=True, exist_ok=True)
@@ -269,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("build")
     p.add_argument("--out", required=True)
     p.add_argument("--custom-dir")
+    p.add_argument("--skip-custom", action="store_true",
+                   help="don't read private artifacts (CI checks); fails if one must go into a client pack")
     p = sub.add_parser("report")
     p.add_argument("--base")
     p = sub.add_parser("pointer")

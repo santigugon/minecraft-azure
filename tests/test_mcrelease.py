@@ -397,3 +397,17 @@ def test_agent_hands_managed_files_to_the_container_user(tmp_path, monkeypatch):
     monkeypatch.setattr(agent.os, "geteuid", lambda: 1000)                          # not root: no-op
     agent.sync_managed_files(m, data, tmp_path / "owned.json")
     assert owned_calls == []
+
+
+def test_skip_custom_build_matches_and_refuses_to_embed_missing_private_files():
+    """CI (no storage access) builds with --skip-custom: same release, but a private jar that would have
+    to go INTO a client pack must fail loudly instead of producing a broken pack."""
+    from scripts.mcrelease.build import build_client_pack
+    cfg = load_all(REPO / "config")
+    lock = json.loads((REPO / "config" / "mods.lock.json").read_text())
+    real = build_release(REPO, cfg.server, lock, cfg.artifacts, {a["id"]: b"jar" for a in cfg.artifacts}, cfg.cf_extras)
+    skipped = build_release(REPO, cfg.server, lock, cfg.artifacts, {}, cfg.cf_extras)
+    assert real["release_id"] == skipped["release_id"] and real["bundle"] == skipped["bundle"]
+    client_art = [{"id": "x", "filename": "x.jar", "sha256": "0" * 64, "kind": "mod", "side": "client"}]
+    with pytest.raises(SystemExit, match="needs --custom-dir"):
+        build_client_pack(cfg.server, lock, client_art, [], "r-test", {})
