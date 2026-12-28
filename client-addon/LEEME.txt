@@ -1,0 +1,30 @@
+POMOS Minecraft - complemento de mods nuevos (fantasia medieval)
+================================================================
+
+Este paquete NO trae mods adentro. Trae la lista exacta (pomos-mods.json) y un instalador
+que los baja de CurseForge (su servidor oficial) y revisa la huella SHA-1 de cada archivo.
+
+ANTES: necesitas el modpack base instalado en la CurseForge App, en la MISMA version que el server
+(el link viene en pomos-mods.json -> "modpack.url", y tambien te lo da /pomos-mods en Discord).
+Cierra Minecraft antes de instalar.
+
+WINDOWS
+  1. Descomprime este .zip (clic derecho > Extraer todo).
+  2. Doble clic en INSTALAR-Windows.bat
+     (si Windows dice "Windows protegio tu PC": Mas informacion > Ejecutar de todas formas).
+  3. Un mod (Mo' Creatures Port) no deja descargas automaticas: se abre su pagina de CurseForge,
+     dale "Download" y el instalador lo toma solito de tu carpeta Descargas.
+  4. Abre CurseForge > tu perfil de Better MC > Play.
+
+MAC
+  1. Descomprime el .zip (doble clic).
+  2. Clic derecho en instalar-mac.command > Abrir > Abrir (solo la primera vez).
+  3. Igual que Windows paso 3 y 4.
+
+PARA QUITARLO: DESINSTALAR-Windows.bat (Windows) o, en Mac, en Terminal:
+  bash instalar-mac.command --desinstalar
+Lo que el instalador reemplaza (por ejemplo una version vieja de GeckoLib) se guarda en la carpeta
+mods-respaldo-POMOS-<fecha> dentro de tu perfil, y la desinstalacion lo regresa.
+
+IMPORTANTE: no le des "Update" al modpack en CurseForge. Si el server cambia de version,
+te avisamos y te pasamos un complemento nuevo.

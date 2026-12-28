@@ -110,7 +110,7 @@ def cmd_build(args) -> int:
         print("❌ lockfile does not match config — run `lock`", file=sys.stderr)
         return 2
     custom = _load_custom(cfg, Path(args.custom_dir) if args.custom_dir else None) if cfg.artifacts else {}
-    rel = build_release(args.repo, cfg.server, lock, cfg.artifacts, custom)
+    rel = build_release(args.repo, cfg.server, lock, cfg.artifacts, custom, cfg.cf_extras)
     out = Path(args.out) / rel["release_id"]
     out.mkdir(parents=True, exist_ok=True)
     (out / "bundle.tar.gz").write_bytes(rel["bundle"])
@@ -202,16 +202,32 @@ def cmd_add_mod(args) -> int:
     return 0
 
 
+def _cf_server_set(m: dict) -> dict | None:
+    cfx = m.get("curseforge_extras") or {}
+    if not (cfx.get("files") or cfx.get("exclude")):
+        return None   # keeps signatures of releases without extras unchanged
+    return {"files": sorted([f["project"], f["file"]] for f in cfx.get("files", []) if f["side"] in ("both", "server")),
+            "exclude": sorted(x["project"] for x in cfx.get("exclude", []))}
+
+
 def world_signature(m: dict) -> dict:
-    return {"minecraft": m["minecraft"], "loader": [m["loader"]["type"], m["loader"]["version"]],
-            "modpack": m.get("modpack"),
-            "mods": sorted([x["project_id"], x["version_id"]] for x in m["server_mods"]),
-            "custom": sorted([a["id"], a["sha256"]] for a in m.get("custom_artifacts", []) if a["kind"] == "mod")}
+    sig = {"minecraft": m["minecraft"], "loader": [m["loader"]["type"], m["loader"]["version"]],
+           "modpack": m.get("modpack"),
+           "mods": sorted([x["project_id"], x["version_id"]] for x in m["server_mods"]),
+           "custom": sorted([a["id"], a["sha256"]] for a in m.get("custom_artifacts", []) if a["kind"] == "mod")}
+    if _cf_server_set(m):
+        sig["curseforge_extras"] = _cf_server_set(m)
+    return sig
 
 
 def client_signature(m: dict) -> dict:
-    return {"minecraft": m["minecraft"], "loader": m["loader"]["version"], "modpack": m.get("modpack"),
-            "mods": sorted([x["slug"], x["version_number"]] for x in m["client_mods"])}
+    sig = {"minecraft": m["minecraft"], "loader": m["loader"]["version"], "modpack": m.get("modpack"),
+           "mods": sorted([x["slug"], x["version_number"]] for x in m["client_mods"])}
+    cf_client = sorted([f["project"], f["file"]] for f in (m.get("curseforge_extras") or {}).get("files", [])
+                       if f["side"] in ("both", "client"))
+    if cf_client:
+        sig["curseforge_extras"] = cf_client
+    return sig
 
 
 def cmd_pointer(args) -> int:
@@ -227,6 +243,8 @@ def cmd_pointer(args) -> int:
         "client_pack": {"filename": build["mrpack_name"], "sha256": build["mrpack_sha256"]},
         "client_mods": man["client_mods"],
         "modpack": man.get("modpack"),
+        "client_addon": bool([f for f in (man.get("curseforge_extras") or {}).get("files", [])
+                              if f["side"] in ("both", "client")]),
         "limits": man["limits"],
         "world_signature": world_signature(man),
         "client_signature": client_signature(man),

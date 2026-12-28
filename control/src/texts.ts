@@ -52,12 +52,16 @@ export const T = {
   tooSlow: (userId: string) =>
     `${EMOJI} ⌛ <@${userId}> ricky gei se está tardando más de lo normal. Checa con ${c("status")}, ya no puedo editar este mensaje.`,
 
-  packModpack: (name: string, url: string, minecraft: string, address: string, curseforge = false) => [
+  packModpack: (name: string, url: string, minecraft: string, address: string, curseforge = false, addonUrl?: string) => [
     `${EMOJI} **Modpack del server:** ${name} (Minecraft ${minecraft})`,
     curseforge ? `1. Instala la **CurseForge App**: https://www.curseforge.com/download/app`
                : `1. Instala la **Modrinth App**: https://modrinth.com/app`,
     `2. Abre este link y dale **Instalar** (tiene que ser ESTA versión): ${url}`,
-    `3. Juega desde esa instancia y entra a **${address}**`,
+    ...(addonUrl ? [
+      `3. Baja el **complemento POMOS** (mods nuevos; el link dura 24 h): ${addonUrl}`,
+      "   Descomprímelo y abre **INSTALAR-Windows.bat** (Mac: clic derecho en **instalar-mac.command** → Abrir). Instrucciones en LEEME.txt.",
+      `4. Juega desde ese perfil y entra a **${address}**`,
+    ] : [`3. Juega desde esa instancia y entra a **${address}**`]),
   ].join("\n"),
 
   // ── /pomos-apagar y /pomos-extender (solo sangugon) ──

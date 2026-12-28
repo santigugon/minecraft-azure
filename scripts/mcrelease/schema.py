@@ -104,6 +104,7 @@ class Config:
     server: dict
     mods: list[dict]
     artifacts: list[dict]
+    cf_extras: dict | None = None
 
 
 def load_yaml(path: Path) -> Any:
@@ -310,6 +311,87 @@ def validate_artifacts(data: Any) -> list[dict]:
     return out
 
 
+CF_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._+\[\]()'-]{0,150}\.jar$")
+
+
+def validate_cf_extras(data: Any) -> dict:
+    """config/curseforge-extras.yaml: pinned CurseForge files on top of a CurseForge modpack,
+    plus pack mods to remove from the server."""
+    v = _V("curseforge-extras.yaml")
+    root = v.obj(data, "", {}, {"exclude": ((list, type(None)), None), "files": ((list, type(None)), None)})
+    out = {"exclude": [], "files": []}
+    seen_projects: set[int] = set()
+    for i, entry in enumerate(root.get("exclude") or []):
+        p = f"exclude[{i}]"
+        e = v.obj(entry, p, {"project": int, "name": str, "reason": str})
+        if isinstance(e.get("project"), int):
+            v.check(e["project"] > 0, f"{p}.project", "must be a CurseForge project ID")
+            v.check(e["project"] not in seen_projects, f"{p}.project", "listed twice")
+            seen_projects.add(e["project"])
+        out["exclude"].append(e)
+    file_projects: set[int] = set()
+    for i, entry in enumerate(root.get("files") or []):
+        p = f"files[{i}]"
+        e = v.obj(entry, p,
+                  {"project": int, "file": int, "name": str, "version": str, "filename": str, "sha1": str,
+                   "size": int, "side": str},
+                  {"download": (str, "api"), "artifact": ((str, type(None)), None),
+                   "replaces_filename": ((str, type(None)), None), "requires": (list, []),
+                   "group": ((str, type(None)), None), "release_type": (str, "release"),
+                   "page": ((str, type(None)), None),
+                   "note": ((str, type(None)), None)})
+        for k in ("project", "file", "size"):
+            v.int_range(e.get(k), f"{p}.{k}", 1, 2**40)
+        if isinstance(e.get("project"), int):
+            v.check(e["project"] not in file_projects, f"{p}.project", "listed twice")
+            file_projects.add(e["project"])
+        if isinstance(e.get("filename"), str):
+            v.check(bool(CF_FILENAME_RE.match(e["filename"])), f"{p}.filename", "must be a safe .jar file name")
+        if isinstance(e.get("replaces_filename"), str):
+            v.check(bool(CF_FILENAME_RE.match(e["replaces_filename"])), f"{p}.replaces_filename",
+                    "must be a safe .jar file name")
+        if isinstance(e.get("sha1"), str):
+            v.check(bool(re.match(r"^[0-9a-f]{40}$", e["sha1"])), f"{p}.sha1", "must be 40 lowercase hex chars")
+        v.check(e.get("side") in ("both", "server", "client"), f"{p}.side", "must be both, server or client")
+        v.check(e.get("download") in ("api", "manual"), f"{p}.download",
+                "api (the server downloads it from CurseForge) or manual (author blocks third-party downloads)")
+        v.check(e.get("release_type") in ("release", "beta", "alpha"), f"{p}.release_type", "release, beta or alpha")
+        if isinstance(e.get("page"), str):
+            v.check(bool(re.match(r"^https://www\.curseforge\.com/minecraft/mc-mods/[a-z0-9-]+(/files/\d+)?$", e["page"])),
+                    f"{p}.page", "must be a https://www.curseforge.com/minecraft/mc-mods/... page")
+        if e.get("download") == "manual":
+            v.check(isinstance(e.get("page"), str), f"{p}.page", "manual downloads need the CurseForge page for players")
+        if e.get("download") == "manual" and e.get("side") in ("both", "server"):
+            v.check(isinstance(e.get("artifact"), str), f"{p}.artifact",
+                    "manual downloads need the id of the private copy in custom-artifacts.yaml")
+        out["files"].append(e)
+    overlap = seen_projects & file_projects
+    if overlap:
+        v.err("exclude", f"projects both excluded and added: {sorted(overlap)} (use replaces_filename instead)")
+    if v.errors:
+        raise ConfigError(v.errors)
+    return out
+
+
+def cross_check_cf_extras(server: dict, artifacts: list[dict], cfx: dict) -> list[str]:
+    errors = []
+    if not (cfx["files"] or cfx["exclude"]):
+        return errors
+    if (server.get("modpack") or {}).get("source") != "curseforge":
+        errors.append("curseforge-extras.yaml: only works with a CurseForge modpack in server.yaml")
+    by_id = {a["id"]: a for a in artifacts}
+    for i, f in enumerate(cfx["files"]):
+        if f["download"] != "manual" or f["side"] == "client":
+            continue
+        a = by_id.get(f.get("artifact") or "")
+        if not a:
+            errors.append(f"curseforge-extras.yaml: `files[{i}].artifact`: {f.get('artifact')!r} is not in custom-artifacts.yaml")
+        elif a["filename"] != f["filename"] or a["kind"] != "mod" or a["side"] not in ("both", "server"):
+            errors.append(f"curseforge-extras.yaml: `files[{i}]`: custom artifact {a['id']} must be the same "
+                          "file name, kind mod, side both/server")
+    return errors
+
+
 # Paths inside the server data dir that overrides may never touch.
 FORBIDDEN_OVERRIDE_PREFIXES = (
     "world", "mods", "libraries", "versions", "logs", "crash-reports", ".rcon-cli", "server.properties",
@@ -352,6 +434,14 @@ def load_all(config_dir: Path) -> Config:
             out[key] = fn(load_yaml(config_dir / name))
         except ConfigError as e:
             errors.extend(e.errors)
+    cfx = {"exclude": [], "files": []}
+    if (config_dir / "curseforge-extras.yaml").exists():
+        try:
+            cfx = validate_cf_extras(load_yaml(config_dir / "curseforge-extras.yaml"))
+        except ConfigError as e:
+            errors.extend(e.errors)
+    if "server" in out and "artifacts" in out:
+        errors += cross_check_cf_extras(out["server"], out["artifacts"], cfx)
     errors += check_override_tree(config_dir / "overrides" / "server", "config/overrides/server", True)
     errors += check_override_tree(config_dir / "overrides" / "client", "config/overrides/client", False)
     dp = config_dir / "datapacks"
@@ -368,4 +458,4 @@ def load_all(config_dir: Path) -> Config:
         errors += check_override_tree(dp, "config/datapacks", False)
     if errors:
         raise ConfigError(errors)
-    return Config(server=out["server"], mods=out["mods"], artifacts=out["artifacts"])
+    return Config(server=out["server"], mods=out["mods"], artifacts=out["artifacts"], cf_extras=cfx)

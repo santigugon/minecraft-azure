@@ -29,6 +29,8 @@ export interface Pointer {
   client_pack: { filename: string; sha256: string };
   client_mods: { title: string; version_number: string; install_server: boolean }[];
   modpack?: { project: string; version: string; name: string; source?: string } | null;
+  /** true when client_pack is the POMOS add-on (extra CurseForge mods on top of the modpack) */
+  client_addon?: boolean;
   limits?: { daily_hours: number; session_hours: number; monthly_hours: number };
   published_at?: string;
   world_affecting?: boolean;
@@ -254,10 +256,13 @@ export async function handlePack(appId: string, token: string): Promise<void> {
   }
   if (p.modpack) {
     const cf = p.modpack.source === "curseforge";
+    const addon = cf && p.client_addon
+      ? await blobReadSas(C().clientpacks, `${p.release_id}/${p.client_pack.filename}`, 24)
+      : undefined;
     await editOriginal(appId, token, T.packModpack(p.modpack.name,
       cf ? `https://www.curseforge.com/minecraft/modpacks/${p.modpack.project}/files/${p.modpack.version}`
          : `https://modrinth.com/modpack/${p.modpack.project}/version/${p.modpack.version}`,
-      p.minecraft, address(), cf));
+      p.minecraft, address(), cf, addon));
     return;
   }
   const url = await blobReadSas(C().clientpacks, `${p.release_id}/${p.client_pack.filename}`, 24);

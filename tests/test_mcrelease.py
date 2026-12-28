@@ -204,3 +204,196 @@ def test_build_is_deterministic_and_pack_excludes_server_only(tmp_path):
     assert all(f["env"]["server"] == "unsupported" for f in r1["mrpack_index"]["files"])
     assert [m["slug"] for m in r1["manifest"]["server_mods"]] == ["perf"]
     assert r1["mrpack_index"]["dependencies"] == {"minecraft": MC, "fabric-loader": SERVER["loader"]["version"]}
+
+
+# ───────────── CurseForge extras (fantasy expansion) ─────────────
+from scripts.mcrelease.schema import cross_check_cf_extras, validate_cf_extras  # noqa: E402
+
+CFX_FILE = {"project": 388172, "file": 9938989, "name": "GeckoLib", "version": "4.9.6",
+            "filename": "geckolib-fabric-1.21.1-4.9.6.jar", "sha1": "a" * 40, "size": 100, "side": "both",
+            "replaces_filename": "geckolib-fabric-1.21.1-4.8.4.jar"}
+
+
+def test_repo_curseforge_extras_are_pinned_and_consistent():
+    cfg = load_all(REPO / "config")
+    files = cfg.cf_extras["files"]
+    assert len({f["project"] for f in files}) == len(files)
+    assert all(f["file"] > 0 and len(f["sha1"]) == 40 for f in files)
+    manual = [f for f in files if f["download"] == "manual"]
+    assert all(f["page"] and f["artifact"] for f in manual)
+    assert any(x["project"] == 1129768 for x in cfg.cf_extras["exclude"])   # pack-analytics breaks shutdown saves
+
+
+@pytest.mark.parametrize("patch,needle", [
+    ({"sha1": "XYZ"}, "40 lowercase hex"),
+    ({"side": "everywhere"}, "both, server or client"),
+    ({"filename": "../evil.jar"}, "safe .jar"),
+    ({"download": "manual"}, "CurseForge page"),
+    ({"download": "torrent"}, "api (the server"),
+    ({"page": "https://evil.example/x"}, "curseforge.com/minecraft/mc-mods"),
+])
+def test_cf_extras_schema_rejects(patch, needle):
+    with pytest.raises(ConfigError) as e:
+        validate_cf_extras({"files": [{**CFX_FILE, **patch}]})
+    assert needle in str(e.value)
+
+
+def test_cf_extras_rejects_duplicates_and_exclude_overlap():
+    with pytest.raises(ConfigError, match="listed twice"):
+        validate_cf_extras({"files": [CFX_FILE, CFX_FILE]})
+    with pytest.raises(ConfigError, match="both excluded and added"):
+        validate_cf_extras({"files": [CFX_FILE], "exclude": [{"project": 388172, "name": "g", "reason": "r"}]})
+
+
+def test_cf_extras_cross_checks():
+    cfx = validate_cf_extras({"files": [{**CFX_FILE, "download": "manual", "artifact": "nope",
+                                         "page": "https://www.curseforge.com/minecraft/mc-mods/x/files/1"}]})
+    assert any("not in custom-artifacts" in e for e in cross_check_cf_extras(SERVER_V(), [], cfx))
+    no_pack = SERVER_V()
+    no_pack.pop("modpack", None)
+    assert any("only works with a CurseForge modpack" in e for e in cross_check_cf_extras(no_pack, [], cfx))
+
+
+def SERVER_V():
+    return validate_server(copy.deepcopy(SERVER))
+
+
+def test_client_addon_has_no_third_party_files_and_lists_everything(tmp_path):
+    import io
+    import zipfile
+    cfg = load_all(REPO / "config")
+    lock = json.loads((REPO / "config" / "mods.lock.json").read_text())
+    custom = {a["id"]: b"jar" for a in cfg.artifacts}
+    rel = build_release(REPO, cfg.server, lock, cfg.artifacts, custom, cfg.cf_extras)
+    assert rel["mrpack_name"].startswith("pomos-complemento-") and rel["mrpack_name"].endswith(".zip")
+    z = zipfile.ZipFile(io.BytesIO(rel["mrpack"]))
+    names = z.namelist()
+    assert not [n for n in names if n.endswith(".jar")], "the add-on must never contain mod files"
+    assert {"pomos-mods.json", "INSTALAR-Windows.bat", "instalar-mac.command", "instalar.ps1", "LEEME.txt"} <= set(names)
+    assert (z.getinfo("instalar-mac.command").external_attr >> 16) & 0o111
+    index = json.loads(z.read("pomos-mods.json"))
+    client = [f for f in cfg.cf_extras["files"] if f["side"] in ("both", "client")]
+    assert len(index["files"]) == len(client)
+    for f in index["files"]:
+        assert (f["url"] or "").startswith("https://edge.forgecdn.net/files/") or (f["manual"] and f["page"])
+    # deterministic
+    assert build_release(REPO, cfg.server, lock, cfg.artifacts, custom, cfg.cf_extras)["mrpack"] == rel["mrpack"]
+
+
+def test_world_and_client_signatures_follow_cf_extras():
+    from scripts.mcrelease.cli import client_signature, world_signature
+    base = {"minecraft": "1.21.1", "loader": {"type": "fabric", "version": "0.19.2"}, "modpack": {"x": 1},
+            "server_mods": [], "client_mods": [], "custom_artifacts": []}
+    plain = world_signature(base)
+    assert "curseforge_extras" not in plain              # releases without extras keep their signature
+    with_extra = {**base, "curseforge_extras": {"files": [{**CFX_FILE, "download": "api"}], "exclude": []}}
+    assert world_signature(with_extra) != plain
+    assert client_signature(with_extra) != client_signature(base)
+    client_only = {**base, "curseforge_extras": {"files": [{**CFX_FILE, "side": "client", "download": "api"}], "exclude": []}}
+    assert world_signature(client_only)["curseforge_extras"]["files"] == []
+
+
+def _agent():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("agent", REPO / "runtime" / "agent.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _manifest_for_agent():
+    cfg = load_all(REPO / "config")
+    lock = json.loads((REPO / "config" / "mods.lock.json").read_text())
+    return build_release(REPO, cfg.server, lock, cfg.artifacts, {a["id"]: b"jar" for a in cfg.artifacts},
+                         cfg.cf_extras)["manifest"]
+
+
+def test_agent_compose_env_maps_cf_extras():
+    agent = _agent()
+    m = _manifest_for_agent()
+    env = agent.compose_env(m)
+    files = env["CURSEFORGE_FILES"].split(",")
+    assert "388172:9938989" in files and "306612:10034317" in files
+    assert not any(x.startswith("1599218:") for x in files)          # manual download → private artifact
+    excl = env["CF_EXCLUDE_MODS"].split(",")
+    assert {"1129768", "388172", "306612"} <= set(excl)                # pack-analytics + replaced pack libs
+    assert "CF_FORCE_SYNCHRONIZE" not in env
+    assert agent.compose_env(m, cf_force_sync=True)["CF_FORCE_SYNCHRONIZE"] == "TRUE"
+    assert "REMOVE_OLD_MODS" not in env                                 # would wipe the modpack
+    # sync key changes with the mod set, not with unrelated settings
+    k = agent.cf_sync_key(m)
+    m2 = copy.deepcopy(m)
+    m2["server"]["motd"] = "other"
+    assert agent.cf_sync_key(m2) == k
+    m2["curseforge_extras"]["files"] = m2["curseforge_extras"]["files"][:-1]
+    assert agent.cf_sync_key(m2) != k
+
+
+def test_agent_mounts_custom_jars_with_modpack_and_prunes_only_its_own(tmp_path, monkeypatch):
+    agent = _agent()
+    monkeypatch.setattr(agent, "RUN", tmp_path / "run")
+    key = tmp_path / "cf_api_key"
+    key.write_text("k$y")
+    monkeypatch.setattr(agent, "CF_KEY_FILE", key)
+    m = _manifest_for_agent()
+    comp = json.loads(agent.write_compose(m, "mc", tmp_path / "data", tmp_path / "mods", publish=False).read_text())
+    assert f"{tmp_path / 'mods'}:/mods:ro" in comp["services"]["mc"]["volumes"]
+    assert comp["services"]["mc"]["environment"]["CF_API_KEY"] == "k$$y"
+    mods = tmp_path / "data" / "mods"
+    mods.mkdir(parents=True)
+    for n in ("old-custom.jar", "pack-mod.jar", "mocreatures-1.6-fabric-1.21.1.jar"):
+        (mods / n).write_text("x")
+    state = tmp_path / "custom-mods.json"
+    state.write_text(json.dumps(["old-custom.jar", "mocreatures-1.6-fabric-1.21.1.jar"]))
+    agent.prune_custom_mods(m, tmp_path / "data", state)
+    assert sorted(p.name for p in mods.iterdir()) == ["mocreatures-1.6-fabric-1.21.1.jar", "pack-mod.jar"]
+    assert json.loads(state.read_text()) == ["mocreatures-1.6-fabric-1.21.1.jar"]
+
+
+def test_agent_clears_itzg_extras_only_when_release_drops_them(tmp_path):
+    agent = _agent()
+    m = _manifest_for_agent()
+    data = tmp_path / "data"
+    (data / "mods").mkdir(parents=True)
+    for n in ("geckolib-fabric-1.21.1-4.9.6.jar", "pack-mod.jar"):
+        (data / "mods" / n).write_text("x")
+    man = data / ".curseforge-files-manifest.json"
+    man.write_text(json.dumps({"files": ["mods/geckolib-fabric-1.21.1-4.9.6.jar", "../escape.jar", "config/x.jar"]}))
+    agent.clear_stale_cf_files(m, data)                    # release still has extras → untouched
+    assert man.exists() and (data / "mods" / "geckolib-fabric-1.21.1-4.9.6.jar").exists()
+    rollback = copy.deepcopy(m)
+    rollback["curseforge_extras"] = {"files": [], "exclude": []}
+    (tmp_path / "escape.jar").write_text("keep")
+    agent.clear_stale_cf_files(rollback, data)
+    assert sorted(p.name for p in (data / "mods").iterdir()) == ["pack-mod.jar"]
+    assert not man.exists() and (tmp_path / "escape.jar").exists()
+    assert agent.cf_sync_key(rollback) != agent.cf_sync_key(m)  # → forced sync restores the pack's own copies
+
+
+def test_agent_hands_managed_files_to_the_container_user(tmp_path, monkeypatch):
+    """Found in testing: as root, new override files were root-owned → Mobs of Mythology crashed on
+    'Permission denied' when rewriting its config (itzg only re-owns /data when /data itself isn't)."""
+    agent = _agent()
+    rel = tmp_path / "releases" / "r-x"
+    (rel / "server-overrides" / "config" / "graveyard").mkdir(parents=True)
+    (rel / "server-overrides" / "config" / "graveyard" / "graveyard.json5").write_text("{}")
+    (rel / "datapacks" / "pack").mkdir(parents=True)
+    (rel / "datapacks" / "pack" / "pack.mcmeta").write_text("{}")
+    monkeypatch.setattr(agent, "RELEASES", tmp_path / "releases")
+    data = tmp_path / "data"
+    data.mkdir()
+    owned_calls = []
+    monkeypatch.setattr(agent.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(agent.os, "chown", lambda p, u, g: owned_calls.append((Path(p), u, g)))
+    m = {"release_id": "r-x", "server": {"level_name": "world"},
+         "files": {"server-overrides/config/graveyard/graveyard.json5": "h1", "datapacks/pack/pack.mcmeta": "h2"}}
+    agent.sync_managed_files(m, data, tmp_path / "owned.json")
+    owned = {p for p, u, g in owned_calls if (u, g) == (1000, 1000)}
+    assert data / "config" / "graveyard" / "graveyard.json5" in owned
+    assert data / "config" / "graveyard" in owned and data / "config" in owned      # new dirs too
+    assert data / "world" / "datapacks" / "pack" / "pack.mcmeta" in owned
+    assert all(p == data or data in p.parents for p, _, _ in owned_calls)          # never outside data/
+    owned_calls.clear()
+    monkeypatch.setattr(agent.os, "geteuid", lambda: 1000)                          # not root: no-op
+    agent.sync_managed_files(m, data, tmp_path / "owned.json")
+    assert owned_calls == []
