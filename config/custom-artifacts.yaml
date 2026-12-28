@@ -15,4 +15,10 @@
 #      note: "where it came from / license"
 # ─────────────────────────────────────────────────────────────────────────────
 
-artifacts: []
+artifacts:
+  - id: mocreatures-port-1-6
+    filename: mocreatures-1.6-fabric-1.21.1.jar
+    sha256: "b4225522d40b0ed45d3b67d26bcb721f10c9a82b8d31d14c0a5aad6424c71231"
+    kind: mod
+    side: server
+    note: "Mo' Creatures Port 1.6 by PedroPH19 (CurseForge project 1599218, file 9940853, sha1 372356daeb362b636007c3b7174054edd4b4fa7d). The author disabled third-party distribution, so the server uses this private copy (never published); players get it from CurseForge via the add-on installer."

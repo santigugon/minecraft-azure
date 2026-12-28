@@ -41,6 +41,25 @@ az storage blob upload --auth-mode login --account-name stmci81xpu -c releases -
 ```
 Then add `<id>`, the file name and its sha256 to `config/custom-artifacts.yaml` in a PR.
 
+CurseForge mods whose author disabled third-party downloads (currently **Mo' Creatures Port**) work the same way.
+The entry in `config/curseforge-extras.yaml` says `download: manual` and names the `artifact:`, and the server uses
+that private copy. It must never be published (it isn't in any client pack). Players download it themselves from
+the CurseForge page through the add-on installer.
+
+## CurseForge add-on and public download repo
+- Each CurseForge release also builds `pomos-complemento-<release>.zip` in `clientpacks/<release>/`. It holds the
+  mod list and the installers (`client-addon/`), and **no mod files**. `/pomos-mods` hands out a 24 h link to it.
+- `python3 scripts/addon_repo.py <zip> <folder>` writes the public `pomos-modpack` repo (README + `complemento/`).
+  It refuses to write any `.jar`, or any file that contains the server address.
+
+## Known issues handled in config
+- **Pack Analytics** is excluded on the server. It crashed every shutdown before the final save.
+- **C2ME `suppressGhostMushrooms = false`**. With Twilight Forest, `true` made new chunks fail to load.
+- **Guard Villagers `spawnChancePerVillager = 0`**. Otherwise guards are added again on every restart.
+- **MCA `launchIntoDestiny/allowDestinyTeleportation = false`**. Otherwise existing players can be teleported away.
+
+Details: [FANTASY-EXPANSION.md](FANTASY-EXPANSION.md).
+
 ## Teardown (destructive; never run as a test)
 1. Download the backups you want to keep.
 2. Remove the locks: `protect-world-disk`, `protect-worlds-and-releases` and `protect-tfstate`.

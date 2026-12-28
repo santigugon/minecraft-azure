@@ -38,12 +38,23 @@ showing:
 The owner merges the proposal if they trust the mod. Mods run code on the server, so only merge mods you trust.
 
 ## When mods change: updating your client
-If the proposal says **"Players must update their client pack: YES"**, then after the next start every player:
-1. runs `/pomos-mods` in Discord
-2. downloads the `.mrpack` file
-3. imports it in the **Modrinth App** or **Prism Launcher** (*Add instance → Import*).
+If the proposal says **"Players must update their client pack: YES"**, then after the next start every player
+runs `/pomos-mods` in Discord and follows the steps it shows:
+
+- **CurseForge modpack (current setup: Better MC BMC3 v45).** Keep the official BMC3 v45 profile in the
+  CurseForge App (**never press "Update"** on it). Download the **POMOS add-on** (`pomos-complemento-….zip`),
+  unzip it and run `INSTALAR-Windows.bat` (Mac: right-click `instalar-mac.command` → Open). It downloads the extra
+  mods from CurseForge, checks each file, and backs up what it replaces. `DESINSTALAR-Windows.bat` /
+  `bash instalar-mac.command --desinstalar` undoes it. One mod (Mo' Creatures) has to be downloaded by clicking
+  *Download* on the CurseForge page that opens; the installer picks it up from Downloads.
+- **Modrinth setup.** Download the `.mrpack` and import it in the **Modrinth App** or **Prism Launcher**
+  (*Add instance → Import*).
 
 Server-only mods never appear in the pack.
+
+Extra CurseForge mods on top of the modpack live in
+[`config/curseforge-extras.yaml`](../config/curseforge-extras.yaml), pinned by project and file ID.
+`exclude:` removes a pack mod from the server only.
 
 ## Backups and rollback
 - A backup of the world is made on every shutdown and before every update.

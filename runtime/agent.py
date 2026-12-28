@@ -146,12 +146,38 @@ def save_release_state(s: dict) -> None:
     atomic_write(STATE / "release.json", json.dumps(s, indent=1, sort_keys=True))
 
 
+def cf_server_files(m: dict) -> list[dict]:
+    """CurseForge extras the server downloads itself (via itzg CURSEFORGE_FILES)."""
+    return [f for f in (m.get("curseforge_extras") or {}).get("files", [])
+            if f["side"] in ("both", "server") and f["download"] == "api"]
+
+
+def cf_server_excludes(m: dict) -> list[int]:
+    """Pack mods removed from the server: explicit excludes + pack copies replaced by a newer extra."""
+    cfx = m.get("curseforge_extras") or {}
+    out = [x["project"] for x in cfx.get("exclude", [])]
+    out += [f["project"] for f in cfx.get("files", []) if f.get("replaces_filename") and f["side"] in ("both", "server")]
+    return sorted(set(out))
+
+
+def cf_sync_key(m: dict) -> str:
+    """Changes whenever the CurseForge modpack, its server extras or exclusions change."""
+    return hashlib.sha256(json.dumps({"modpack": m.get("modpack"), "files": [[f["project"], f["file"]] for f in cf_server_files(m)],
+                                      "exclude": cf_server_excludes(m)}, sort_keys=True).encode()).hexdigest()
+
+
 def world_signature(m: dict) -> dict:
     """What a world depends on: MC version, loader, server-side mod set."""
-    return {"minecraft": m["minecraft"], "loader": [m["loader"]["type"], m["loader"]["version"]],
-            "modpack": m.get("modpack"),
-            "mods": sorted((x["project_id"], x["version_id"]) for x in m["server_mods"]),
-            "custom": sorted((a["id"], a["sha256"]) for a in m.get("custom_artifacts", []) if a["kind"] == "mod")}
+    sig = {"minecraft": m["minecraft"], "loader": [m["loader"]["type"], m["loader"]["version"]],
+           "modpack": m.get("modpack"),
+           "mods": sorted((x["project_id"], x["version_id"]) for x in m["server_mods"]),
+           "custom": sorted((a["id"], a["sha256"]) for a in m.get("custom_artifacts", []) if a["kind"] == "mod")}
+    cfx = m.get("curseforge_extras") or {}
+    if cfx.get("files") or cfx.get("exclude"):
+        sig["curseforge_extras"] = {"files": sorted((f["project"], f["file"]) for f in cfx.get("files", [])
+                                                    if f["side"] in ("both", "server")),
+                                    "exclude": cf_server_excludes(m)}
+    return sig
 
 
 def download_url(url: str, dest: Path, sha512: str, size: int) -> None:
@@ -182,6 +208,21 @@ def download_url(url: str, dest: Path, sha512: str, size: int) -> None:
 
 
 CF_KEY_FILE = Path("/srv/mc/secrets/cf_api_key")
+MC_UID = MC_GID = 1000   # the itzg container runs Minecraft as this user
+
+
+def give_to_minecraft(path: Path, stop_at: Path) -> None:
+    """The agent runs as root; files it creates in data/ must belong to the container user, or mods
+    that rewrite their own config at startup (e.g. Mobs of Mythology via AzureLib) crash on
+    "Permission denied". Also fixes the directories between stop_at and path."""
+    if os.geteuid() != 0:
+        return
+    p = path
+    while True:
+        os.chown(p, MC_UID, MC_GID)
+        if p == stop_at or stop_at not in p.parents:
+            break
+        p = p.parent
 
 
 def prepare_mods(az: Azure, env: dict, m: dict) -> Path:
@@ -191,7 +232,7 @@ def prepare_mods(az: Azure, env: dict, m: dict) -> Path:
         key = az.get_blob(env["VMCONTROL_CONTAINER"], "secrets/curseforge.key").strip()
         CF_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(CF_KEY_FILE, key)
-        os.chown(CF_KEY_FILE, 1000, 1000)
+        os.chown(CF_KEY_FILE, MC_UID, MC_GID)
         os.chmod(CF_KEY_FILE, 0o400)
     out = MANAGED / m["release_id"] / "mods"
     if (out.parent / ".complete").exists():
@@ -215,6 +256,46 @@ def prepare_mods(az: Azure, env: dict, m: dict) -> Path:
         shutil.copy2(cached, out / a["filename"])
     (out.parent / ".complete").write_text(iso())
     return out
+
+
+def custom_mod_names(m: dict) -> list[str]:
+    return sorted(a["filename"] for a in m.get("custom_artifacts", []) if a["kind"] == "mod")
+
+
+def prune_custom_mods(m: dict, data_dir: Path, state_path: Path) -> None:
+    """With a modpack, itzg copies /mods/* into data/mods but never removes them, and REMOVE_OLD_MODS
+    would wipe the modpack. So we delete only the custom jars that WE installed earlier and that the
+    current release no longer lists."""
+    if not m.get("modpack"):
+        return
+    before = set(read_json(state_path, []) or [])
+    now = set(custom_mod_names(m))
+    for name in sorted(before - now):
+        p = data_dir / "mods" / name
+        if p.is_file():
+            p.unlink()
+            log.info("removed custom mod %s (no longer in the release)", name)
+    atomic_write(state_path, json.dumps(sorted(now)))
+
+
+def clear_stale_cf_files(m: dict, data_dir: Path) -> None:
+    """itzg only manages CURSEFORGE_FILES while the variable is set. When a release drops ALL extras
+    (e.g. a rollback), the jars it installed earlier would stay in mods/ next to the pack's own copies
+    (duplicate GeckoLib/Fabric API = crash). Remove exactly the files its manifest lists."""
+    manifest_path = data_dir / ".curseforge-files-manifest.json"
+    if cf_server_files(m) or not manifest_path.exists():
+        return
+    man = read_json(manifest_path, {}) or {}
+    for rel in man.get("files", []):
+        parts = Path(rel).parts
+        if len(parts) != 2 or parts[0] != "mods" or not rel.endswith(".jar"):
+            log.warning("not removing unexpected manifest entry %r", rel)
+            continue
+        p = data_dir / rel
+        if p.is_file():
+            p.unlink()
+            log.info("removed %s (CurseForge extra no longer in the release)", rel)
+    manifest_path.unlink()
 
 
 # ───────────────────────────── managed files ─────────────────────────────────
@@ -243,6 +324,7 @@ def sync_managed_files(m: dict, data_dir: Path, owned_path: Path) -> None:
         if dst.exists() and dest_rel not in owned:
             log.warning("overriding pre-existing unmanaged file %s (now managed)", dest_rel)
         shutil.copyfile(src, dst)
+        give_to_minecraft(dst, data_dir)
     for dest_rel in set(owned) - set(desired):
         p = data_dir / dest_rel
         if p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == owned[dest_rel]:
@@ -254,7 +336,7 @@ def sync_managed_files(m: dict, data_dir: Path, owned_path: Path) -> None:
 
 
 # ───────────────────────────── docker ────────────────────────────────────────
-def compose_env(m: dict) -> dict:
+def compose_env(m: dict, cf_force_sync: bool = False) -> dict:
     s, p = m["server"], m["players"]
     props = {"player-idle-timeout": str(s["afk_kick_minutes"])}
     for k, v in sorted(s.get("extra_properties", {}).items()):
@@ -298,6 +380,16 @@ def compose_env(m: dict) -> dict:
             env["CF_SLUG"] = m["modpack"]["project"]
             env["CF_FILE_ID"] = m["modpack"]["version"]
             env["CF_OVERRIDES_SKIP_EXISTING"] = "TRUE"   # keep our managed config/ files (e.g. seasons.json)
+            extra = cf_server_files(m)
+            if extra:
+                env["CURSEFORGE_FILES"] = ",".join(f"{f['project']}:{f['file']}" for f in extra)
+            excl = cf_server_excludes(m)
+            if excl:
+                env["CF_EXCLUDE_MODS"] = ",".join(str(x) for x in excl)
+            if cf_force_sync:
+                # itzg ignores changed excludes on an already-installed pack unless forced. Only forced when
+                # the CurseForge mod set changed, so a CurseForge API outage can't block a normal start.
+                env["CF_FORCE_SYNCHRONIZE"] = "TRUE"
         else:
             env["TYPE"] = "MODRINTH"
             env["MODRINTH_MODPACK"] = m["modpack"]["project"]
@@ -313,12 +405,15 @@ def compose_env(m: dict) -> dict:
     return env
 
 
-def write_compose(m: dict, name: str, data_dir: Path, mods_dir: Path, publish: bool) -> Path:
+def write_compose(m: dict, name: str, data_dir: Path, mods_dir: Path, publish: bool, cf_force_sync: bool = False) -> Path:
+    # Without a modpack, /mods holds every server mod. With a modpack, itzg installs the pack itself and
+    # /mods only carries our private custom jars (e.g. mods whose authors block API downloads).
+    mount_mods = not m.get("modpack") or bool(custom_mod_names(m))
     svc = {
         "image": m["runtime"]["image"],
         "container_name": name,
-        "environment": compose_env(m),
-        "volumes": [f"{data_dir}:/data"] + ([] if m.get("modpack") else [f"{mods_dir}:/mods:ro"]),
+        "environment": compose_env(m, cf_force_sync),
+        "volumes": [f"{data_dir}:/data"] + ([f"{mods_dir}:/mods:ro"] if mount_mods else []),
         "stop_grace_period": "200s",
         "restart": "no",
         "stdin_open": True,
@@ -527,8 +622,13 @@ class Agent:
         sdata = SMOKE / "data"
         shutil.copytree(DATA, sdata, symlinks=True, ignore=shutil.ignore_patterns("logs", "crash-reports"))
         sync_managed_files(new, sdata, SMOKE / "owned.json")
+        if (STATE / "custom-mods.json").exists():
+            shutil.copyfile(STATE / "custom-mods.json", SMOKE / "custom-mods.json")
+        prune_custom_mods(new, sdata, SMOKE / "custom-mods.json")
+        clear_stale_cf_files(new, sdata)
         mods = prepare_mods(self.az, self.env, new)
-        comp = write_compose(new, "mc-smoke", sdata, mods, publish=False)
+        force = (read_json(STATE / "cf-sync.json", {}) or {}).get("key") != cf_sync_key(new)
+        comp = write_compose(new, "mc-smoke", sdata, mods, publish=False, cf_force_sync=force)
         srv = Server("mc-smoke", comp)
         try:
             srv.up()
@@ -554,12 +654,17 @@ class Agent:
         if not m["players"]["operators"]:
             (DATA / "ops.json").write_text("[]\n")
         sync_managed_files(m, DATA, STATE / "owned-files.json")
-        comp = write_compose(m, "mc", DATA, mods, publish=True)
+        prune_custom_mods(m, DATA, STATE / "custom-mods.json")
+        clear_stale_cf_files(m, DATA)
+        force = (read_json(STATE / "cf-sync.json", {}) or {}).get("key") != cf_sync_key(m)
+        comp = write_compose(m, "mc", DATA, mods, publish=True, cf_force_sync=force)
         self.server = Server("mc", comp)
         self.rep.set(phase="starting_minecraft", release=release_id, minecraft=m["minecraft"])
         self.server.up()
         ok = self.server.wait_ready(READY_TIMEOUT, self.rep)
         if ok:
+            if force:
+                atomic_write(STATE / "cf-sync.json", json.dumps({"key": cf_sync_key(m), "release": release_id, "at": iso()}))
             self.ready_at = time.time()
             self.rep.set(phase="ready", players=0, player_names=[], ready_at=iso())
         return ok
