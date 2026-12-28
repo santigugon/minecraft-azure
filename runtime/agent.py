@@ -297,6 +297,7 @@ def compose_env(m: dict) -> dict:
             env["TYPE"] = "AUTO_CURSEFORGE"
             env["CF_SLUG"] = m["modpack"]["project"]
             env["CF_FILE_ID"] = m["modpack"]["version"]
+            env["CF_OVERRIDES_SKIP_EXISTING"] = "TRUE"   # keep our managed config/ files (e.g. seasons.json)
         else:
             env["TYPE"] = "MODRINTH"
             env["MODRINTH_MODPACK"] = m["modpack"]["project"]
