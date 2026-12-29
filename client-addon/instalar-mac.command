@@ -108,6 +108,13 @@ for m in "${MANUALES[@]:-}"; do
   cp -f "$B" "$MODS/$fn"; INSTALADOS+=("$fn"); echo "  listo: $name"
 done
 [ -d "$AQUI/overrides" ] && cp -R "$AQUI/overrides/." "$INST/"
+# Mundos de un jugador: con Twilight Forest, la opcion suppressGhostMushrooms de C2ME (que el modpack
+# prende) rompe chunks nuevos y puede congelar el juego. Solo se cambia esa linea; lo demas queda igual.
+C2ME="$INST/config/c2me.toml"
+if [ -f "$C2ME" ] && grep -Eq '^[[:space:]]*suppressGhostMushrooms[[:space:]]*=[[:space:]]*true' "$C2ME"; then
+  sed -E 's/^([[:space:]]*suppressGhostMushrooms[[:space:]]*=[[:space:]]*)true/\1false/' "$C2ME" > "$C2ME.pomos-tmp" && mv -f "$C2ME.pomos-tmp" "$C2ME"
+  echo "  arreglado: config/c2me.toml (suppressGhostMushrooms = false)"
+fi
 
 { printf '{"release_id": "%s", "respaldo": "%s", "fecha": "%s", "instalados": [' "$(json_tsv "$LISTA" release_id)" "$RESP" "$(date -u +%FT%TZ)"
   sep=""; for f in "${INSTALADOS[@]}"; do printf '%s"%s"' "$sep" "$f"; sep=", "; done; printf ']}\n'; } > "$MARCA"

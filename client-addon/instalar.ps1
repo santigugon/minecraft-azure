@@ -107,6 +107,14 @@ foreach ($f in $manuales) {
 # 6. Configuraciones del server para jugadores (si hay)
 $ov = Join-Path $aqui "overrides"
 if (Test-Path $ov) { Copy-Item -Recurse -Force (Join-Path $ov "*") $Instancia }
+# 7. Mundos de un jugador: con Twilight Forest, la opcion suppressGhostMushrooms de C2ME (que el modpack
+#    prende) rompe chunks nuevos y puede congelar el juego. Solo se cambia esa linea; lo demas queda igual.
+$c2me = Join-Path $Instancia "config\c2me.toml"
+if (Test-Path $c2me) {
+  $txt = [IO.File]::ReadAllText($c2me)
+  $nuevo = [regex]::Replace($txt, '(?m)^([ \t]*suppressGhostMushrooms[ \t]*=[ \t]*)true\b', '${1}false')
+  if ($nuevo -ne $txt) { [IO.File]::WriteAllText($c2me, $nuevo); Write-Host "  arreglado: config\c2me.toml (suppressGhostMushrooms = false)" }
+}
 
 @{ release_id = $lista.release_id; instalados = $instalados; respaldo = $respaldo; fecha = (Get-Date).ToString("s") } | ConvertTo-Json | Set-Content -Encoding UTF8 $marca
 Write-Host "`nListo: $($instalados.Count) mods instalados. Lo que se reemplazo quedo en:`n  $respaldo" -ForegroundColor Green
