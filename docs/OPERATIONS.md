@@ -54,6 +54,7 @@ the CurseForge page through the add-on installer.
 
 ## Known issues handled in config
 - **Pack Analytics** is excluded on the server. It crashed every shutdown before the final save.
+- **Neo Bee Fix** is excluded on the server. It made cows, sheep and pigs spin in place (broken path-node check).
 - **C2ME `suppressGhostMushrooms = false`**. With Twilight Forest, `true` made new chunks fail to load.
 - **Guard Villagers `spawnChancePerVillager = 0`**. Otherwise guards are added again on every restart.
 - **MCA `launchIntoDestiny/allowDestinyTeleportation = false`**. Otherwise existing players can be teleported away.

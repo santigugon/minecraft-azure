@@ -70,6 +70,25 @@ world save. This is why your backups are named `…-idle-unclean`: the last few 
 were never saved. It's a client-side analytics mod. Without it, every test run ended with "All dimensions are
 saved" and 0 shutdown errors. Players keep it in their clients; that's harmless.
 
+### Removed from the server: Neo Bee Fix (project 1237559)
+**Also an existing BMC3 bug** (reported after the expansion went live: "animals spin on themselves a lot").
+Its `PathNavigation` mixin replaces the mob width in `followThePath` with `(int)(width + 1) - 1`. For mobs
+0.75-1.0 blocks wide (cows, sheep, pigs, goats...) that is **0**, so the "waypoint reached" distance becomes 0:
+the mob never reaches its last path node and flips 90 degrees per tick around it until stuck detection gives up.
+Measured on the test server (sky pen, server-side yaw sampled 4x/s for 2-3 min):
+
+| Setup | cows spinning in place | sheep spinning | pigs, deg/s turning |
+|---|---|---|---|
+| Plain Fabric 1.21.1 + Carpet | 0.1 % | 0 % | 9 |
+| Plain Fabric + **Neo Bee Fix only** | animals stop wandering entirely | | |
+| BMC3 (no expansion) | 11 % | 12 % | 58 |
+| BMC3 + expansion | 20 % | 15 % | 73 |
+| BMC3 + expansion - Neo Bee Fix | **0.2 %** | **0 %** | **9** |
+
+Ruled out on the way: Lithium, Bookshelf, Bumblezone, VanillaBackport, Fabrication, Glow Up, Bedrockoid,
+Animal Feeding Trough, Debugify, Fabric Seasons, Loading Protection. Neo Bee Fix registers no content and its
+client part only changes the bee renderer, so players keep it. Cost: vanilla bee pathing quirks may return.
+
 ## 2. Compatibility analysis (summary)
 
 - **Villager mods.** The pack has More Villagers, Villager API and Villager Names. **MCA** only converts villagers
@@ -98,6 +117,7 @@ saved" and 0 shutdown errors. Players keep it in their clients; that's harmless.
 | # | Problem (found in testing) | Fix |
 |---|---|---|
 | 1 | Pack Analytics aborts every shutdown → final world save never runs (existing production bug) | excluded from the server |
+| 1b | Neo Bee Fix makes cows/sheep/pigs spin in place (existing BMC3 bug, found after go-live) | excluded from the server |
 | 2 | **Twilight Forest + C2ME:** BMC3 turns on C2ME's `suppressGhostMushrooms`. With Twilight Forest it crashed generation of ~45 brand-new chunks in 8 minutes ("Failed to load chunk"), plus 7 related entity-manager errors | `config/c2me.toml`: `suppressGhostMushrooms = false` (C2ME's own default). Retest: **0** failed chunks in 16 min of heavy generation. Cost: the cosmetic vanilla bug MC-276863 (stray mushrooms in some chunks) can show up again |
 | 3 | **Guard Villagers duplicates guards on every restart.** Each start added guards next to already existing village villagers (test village: 0 → 4 → 8 guards). With the on-demand server restarting often, guards would grow without limit | `guardvillagers.json`: `spawnChancePerVillager = 0`. Retest: count stayed constant. Players can still make guards (right-click a jobless villager with a sword), and MCA villages bring their own guards |
 | 4 | **MCA "Destiny" screen** would open for every existing player on first join and can **teleport them** to a random village, shipwreck or **ancient city** | `mca.json`: `launchIntoDestiny = false`, `allowDestinyTeleportation = false`. The appearance editor stays available |

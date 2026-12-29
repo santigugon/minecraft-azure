@@ -15,6 +15,9 @@ exclude:
   - project: 1129768
     name: "Pack Analytics"
     reason: "Crashes the server shutdown (NoClassDefFoundError: dev/wuffs/bcc), so the final world save never ran. Client-only analytics; useless on a server."
+  - project: 1237559
+    name: "Neo Bee Fix"
+    reason: "Its PathNavigation mixin turns every mob's waypoint tolerance into (int)(width+1)-1, which is 0 for 0.75-1.0 wide mobs (cows, sheep, pigs): they never 'reach' the last node and spin in place. Measured on the test server: cows 11-20% of the time spinning with it, 0.2% without (same as plain Fabric). Registers no content; its client part only changes the bee renderer, so players can keep it."
 
 files:
   # ── libraries ──
