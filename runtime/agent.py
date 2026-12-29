@@ -214,15 +214,25 @@ MC_UID = MC_GID = 1000   # the itzg container runs Minecraft as this user
 def give_to_minecraft(path: Path, stop_at: Path) -> None:
     """The agent runs as root; files it creates in data/ must belong to the container user, or mods
     that rewrite their own config at startup (e.g. Mobs of Mythology via AzureLib) crash on
-    "Permission denied". Also fixes the directories between stop_at and path."""
+    "Permission denied". Also fixes the directories between stop_at and path (stop_at itself is left
+    alone: itzg decides whether to re-own all of /data by looking at /data's own owner)."""
     if os.geteuid() != 0:
         return
     p = path
-    while True:
+    while p != stop_at and stop_at in p.parents:
         os.chown(p, MC_UID, MC_GID)
-        if p == stop_at or stop_at not in p.parents:
-            break
         p = p.parent
+
+
+def give_tree_to_minecraft(root: Path) -> None:
+    """Make a whole directory tree (e.g. the smoke-test copy of the world, which copytree creates as
+    root) owned by the container user, exactly like the real data directory."""
+    if os.geteuid() != 0:
+        return
+    os.chown(root, MC_UID, MC_GID, follow_symlinks=False)
+    for dirpath, dirnames, filenames in os.walk(root):
+        for n in dirnames + filenames:
+            os.chown(os.path.join(dirpath, n), MC_UID, MC_GID, follow_symlinks=False)
 
 
 def prepare_mods(az: Azure, env: dict, m: dict) -> Path:
@@ -621,6 +631,7 @@ class Agent:
             shutil.rmtree(SMOKE)
         sdata = SMOKE / "data"
         shutil.copytree(DATA, sdata, symlinks=True, ignore=shutil.ignore_patterns("logs", "crash-reports"))
+        give_tree_to_minecraft(sdata)   # copytree runs as root; the copy must match the real ownership
         sync_managed_files(new, sdata, SMOKE / "owned.json")
         if (STATE / "custom-mods.json").exists():
             shutil.copyfile(STATE / "custom-mods.json", SMOKE / "custom-mods.json")

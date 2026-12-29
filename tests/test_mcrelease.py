@@ -392,7 +392,8 @@ def test_agent_hands_managed_files_to_the_container_user(tmp_path, monkeypatch):
     assert data / "config" / "graveyard" / "graveyard.json5" in owned
     assert data / "config" / "graveyard" in owned and data / "config" in owned      # new dirs too
     assert data / "world" / "datapacks" / "pack" / "pack.mcmeta" in owned
-    assert all(p == data or data in p.parents for p, _, _ in owned_calls)          # never outside data/
+    assert all(data in p.parents for p, _, _ in owned_calls)                       # never outside data/
+    assert data not in owned        # /data's own owner tells itzg whether to re-own everything: leave it
     owned_calls.clear()
     monkeypatch.setattr(agent.os, "geteuid", lambda: 1000)                          # not root: no-op
     agent.sync_managed_files(m, data, tmp_path / "owned.json")
@@ -411,3 +412,24 @@ def test_skip_custom_build_matches_and_refuses_to_embed_missing_private_files():
     client_art = [{"id": "x", "filename": "x.jar", "sha256": "0" * 64, "kind": "mod", "side": "client"}]
     with pytest.raises(SystemExit, match="needs --custom-dir"):
         build_client_pack(cfg.server, lock, client_art, [], "r-test", {})
+
+
+def test_agent_smoke_copy_is_owned_like_the_real_world(tmp_path, monkeypatch):
+    """Found in production: the smoke-test copy (copytree as root) stayed root-owned once /data itself was
+    chowned, so itzg skipped its re-own and the test start failed on /data/.rcon-cli.env."""
+    agent = _agent()
+    src = tmp_path / "copy"
+    (src / "world" / "region").mkdir(parents=True)
+    (src / ".rcon-cli.env").write_text("x")
+    (src / "world" / "region" / "r.0.0.mca").write_text("x")
+    calls = []
+    monkeypatch.setattr(agent.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(agent.os, "chown", lambda p, u, g, follow_symlinks=True: calls.append((Path(p), u, g)))
+    agent.give_tree_to_minecraft(src)
+    owned = {p for p, u, g in calls if (u, g) == (1000, 1000)}
+    assert {src, src / ".rcon-cli.env", src / "world", src / "world" / "region",
+            src / "world" / "region" / "r.0.0.mca"} <= owned
+    import inspect
+    body = inspect.getsource(agent.Agent.smoke_test) if hasattr(agent, "Agent") else ""
+    if body:
+        assert body.index("give_tree_to_minecraft(sdata)") < body.index("sync_managed_files(new, sdata")
