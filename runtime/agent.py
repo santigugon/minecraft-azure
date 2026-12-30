@@ -69,12 +69,17 @@ def iso(t: dt.datetime | None = None) -> str:
 
 
 def parse_iso(s: str | None) -> dt.datetime | None:
+    """UTC ISO-8601 with or without fractional seconds. The control function writes
+    JavaScript's toISOString() ("...:59.000Z") for stop/play requests; rejecting the
+    milliseconds made every owner stop and every late /play silently ignored."""
     if not s:
         return None
-    try:
-        return dt.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
-    except ValueError:
-        return None
+    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S.%fZ"):
+        try:
+            return dt.datetime.strptime(s, fmt).replace(tzinfo=dt.timezone.utc)
+        except ValueError:
+            pass
+    return None
 
 
 def atomic_write(path: Path, data: str | bytes) -> None:
