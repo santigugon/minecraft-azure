@@ -14,8 +14,8 @@
   },
   "dimension_chances": {
     "minecraft:overworld": {
-      "chance": 0.4,
-      "min_number_of_nights_between": 8,
+      "chance": 0.8,
+      "min_number_of_nights_between": 4,
       "valid_moon_phases": [
         0,
         1,
