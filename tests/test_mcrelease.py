@@ -433,3 +433,14 @@ def test_agent_smoke_copy_is_owned_like_the_real_world(tmp_path, monkeypatch):
     body = inspect.getsource(agent.Agent.smoke_test) if hasattr(agent, "Agent") else ""
     if body:
         assert body.index("give_tree_to_minecraft(sdata)") < body.index("sync_managed_files(new, sdata")
+
+
+def test_agent_parses_control_timestamps_with_milliseconds():
+    """Regression: /stop and /play write toISOString() (with .000Z); they were ignored."""
+    import datetime as dt
+    agent = _agent()
+    want = dt.datetime(2026, 12, 30, 6, 45, 59, tzinfo=dt.timezone.utc)
+    assert agent.parse_iso("2026-12-30T06:45:59Z") == want
+    assert agent.parse_iso("2026-12-30T06:45:59.000Z") == want
+    assert agent.parse_iso("2026-12-30T06:45:59.123Z") == want.replace(microsecond=123000)
+    assert agent.parse_iso(None) is None and agent.parse_iso("garbage") is None
