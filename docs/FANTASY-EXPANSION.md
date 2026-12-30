@@ -137,17 +137,17 @@ logs**.
 
 | Goal | Setting | Default → ours |
 |---|---|---|
-| Blood moon about every 10–15 nights | Enhanced Celestials `blood_moon.json` | chance 0.10, min. gap 4 nights → **0.40 per night, at least 8 nights apart**: average one every **11.9** nights, median 11 (the other moons compete for the same nights) |
+| Blood moon about every 6 nights *(changed 2026-12-29, was every ~12)* | Enhanced Celestials `blood_moon.json` | chance 0.10, min. gap 4 nights → **0.80 per night, at least 4 nights apart**: average one every **6.2** nights, median 6, never closer than 5 (simulated with the mod's own event-selection rules, 400,000 nights) |
 | Blood moon ≈ 1.5–2× spawns | same, monster spawn-cap multiplier | 2.25× → **1.75×** |
 | Super blood moon (rare) | `super_blood_moon.json` | 4.5× → **2.25×**, chance 0.05, ≥ 40 nights apart, full moon only |
-| Mutants rare | `mutantmonsters-common.toml` | spawn weights 0.05 → **0.02** |
-| Eldritch very rare, no extreme health | `eldritch_mobs.json5` | Elite 1 % → **0.4 %**, Ultra 0.1 % → **0.04 %**, Eldritch 0.01 % → **0.005 %**; health ×4/×6/×8 → **×2.5/×3.5/×5**; fewer abilities each (1–3 / 3–6 / 6–9) |
+| Mutants at the mod's normal rate *(changed 2026-12-29, was 0.02)* | `mutantmonsters-common.toml` | spawn weights **0.05** (mod default) |
+| Eldritch at the mod's normal rate *(changed 2026-12-29)* | `eldritch_mobs.json5` | mod defaults: Elite **1 %**, Ultra **0.1 %**, Eldritch **0.01 %**; health **×4/×6/×8**; abilities **2–4 / 5–8 / 9–12** |
 | No Eldritch on bosses/mutants | datapack tags `eldritch_mobs:allowed` / `blacklist` | allow-list of 24 vanilla hostiles + explicit block-list |
-| No base destruction | `creeperoverhaul.jsonc` | `destroyBlocks = false` (Creeper Overhaul creepers still hurt players) |
+| Creepers break blocks *(changed 2026-12-29 at the owner's request, was off)* | `creeperoverhaul.jsonc` | `destroyBlocks = true`: Creeper Overhaul creepers break blocks like vanilla creepers |
 | Fewer early spikes | Mobs of Mythology basilisk weight 10 → **4**; Graveyard Nightmare weight 10 → **6** | |
 | Legendary gear only from exploration | `simplyswords/loot.toml` | unique-weapon loot weight 0.3 → **0.12**, runic 0.7 → **0.4**; no Simply Swords loot in villages (default kept) |
 | Vanilla trading preserved | MCA never converts existing villagers; Guard Villagers doesn't touch trades | verified on the world copy |
-| Difficulty | `server.yaml` | **normal** (unchanged) |
+| Difficulty *(changed 2026-12-29, was normal)* | `server.yaml` | **hard** |
 
 Nothing added brings space, cars, guns, tech or automation. Twilight Forest and Mo' Creatures' Wyvern Lair are both
 fantasy dimensions.

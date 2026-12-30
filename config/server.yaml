@@ -41,7 +41,7 @@ runtime:
 
 server:
   motd: "POMOS Minecraft"
-  difficulty: normal        # peaceful | easy | normal | hard
+  difficulty: hard          # peaceful | easy | normal | hard
   gamemode: survival        # survival | creative | adventure | spectator
   hardcore: false
   pvp: true
